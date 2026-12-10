@@ -23,6 +23,7 @@ public sealed class UsageAggregatorService
     private readonly Func<ProviderAccount, IUsageCollector> _openAiCollectorFactory;
     private readonly IClaudeBillingReader _billingReader;
     private long _refreshGeneration;
+    private volatile string _activeClaudeCliDisplayKey = string.Empty;
 
     public UsageAggregatorService(
         AppLogService logService,
@@ -58,6 +59,13 @@ public sealed class UsageAggregatorService
             new CursorUsageCollector(settingsService)
         ];
     }
+
+    /// <summary>
+    /// DisplayKey of the monitored Claude account that the claude CLI / Claude Code on this machine
+    /// (~/.claude) is logged into, or empty when none is known. Settled at the start of every refresh,
+    /// before the first provider result is yielded, from the live slot identity.
+    /// </summary>
+    public string ActiveClaudeCliDisplayKey => _activeClaudeCliDisplayKey;
 
     public IReadOnlyList<string> ProviderNames => GetEnabledCollectors(_settingsService.Load())
         .Select(collector => collector.ProviderName)
@@ -129,6 +137,7 @@ public sealed class UsageAggregatorService
         await SyncClaudeSlotIdentityAsync(cancellationToken).ConfigureAwait(false);
 
         var settings = _settingsService.Load();
+        _activeClaudeCliDisplayKey = ResolveActiveClaudeCliDisplayKey(settings);
         var enabledCollectors = GetEnabledCollectors(settings).ToList();
         RemoveDisabledFailureStates(enabledCollectors);
 
@@ -318,6 +327,41 @@ public sealed class UsageAggregatorService
                 yield return GetOrCreateAccountCollector(account);
             }
         }
+    }
+
+    /// <summary>
+    /// Account uuid the claude CLI / Claude Code (~/.claude) is logged into right now, or empty when
+    /// logged out or unknown. Local files only (no network), so menus can call it when they open.
+    /// </summary>
+    public string GetClaudeCliSlotAccountUuid()
+    {
+        if (_slotIdentityService is null || !_slotIdentityService.HasLogin)
+        {
+            return string.Empty;
+        }
+
+        return _slotIdentityService.GetIdentity()?.Uuid ?? string.Empty;
+    }
+
+    internal string ResolveActiveClaudeCliDisplayKey() => ResolveActiveClaudeCliDisplayKey(_settingsService.Load());
+
+    // The card to mark as "Claude Code active": the saved account whose uuid owns the slot, or,
+    // with no saved accounts, the visible default slot card itself. A slot logged into an account
+    // that is not monitored marks nothing.
+    private string ResolveActiveClaudeCliDisplayKey(AppSettings settings)
+    {
+        if (_slotIdentityService is null || !_slotIdentityService.HasLogin || !settings.IsProviderEnabled(KnownProviders.Anthropic))
+        {
+            return string.Empty;
+        }
+
+        var slotUuid = ResolveSlotAccountUuid(settings.GetAccounts(KnownProviders.Anthropic));
+        var monitored = settings.GetMonitoringAccounts(KnownProviders.Anthropic).Where(account => account.Enabled).ToList();
+        var match = string.IsNullOrWhiteSpace(slotUuid)
+            ? null
+            : monitored.FirstOrDefault(account => !account.IsDefault &&
+                string.Equals(account.AccountUuid, slotUuid, StringComparison.OrdinalIgnoreCase));
+        return match?.DisplayKey ?? monitored.FirstOrDefault(account => account.IsDefault)?.DisplayKey ?? string.Empty;
     }
 
     // Which account owns the ~/.claude slot is detected from the slot itself, never from

@@ -8,6 +8,7 @@ namespace AIUsageMonitor.ViewModels;
 public sealed class ProviderUsageCard : INotifyPropertyChanged
 {
     private bool _isChecking;
+    private bool _isActiveCliAccount;
     private string _checkedText = string.Empty;
     private readonly string _summaryText;
     private readonly string _compactSummaryText;
@@ -26,6 +27,7 @@ public sealed class ProviderUsageCard : INotifyPropertyChanged
         IsUnavailable = usage.IsUnavailable;
         LastCheckedAt = usage.LastCheckedAt;
         AccentBrush = UsageBrushes.ProviderAccent(usage.Name);
+        IsClaudeAccountCard = IsClaudeSubscriptionCard(SourceProviderName);
         var highlightBalance = !usage.IsUnavailable;
         Windows = usage.Windows.Select(window => new UsageWindowDisplay(window, highlightBalance)).ToList();
 
@@ -142,6 +144,25 @@ public sealed class ProviderUsageCard : INotifyPropertyChanged
 
     public MediaBrush OverallStatusBackground { get; }
 
+    /// <summary>True for Claude subscription cards (incl. grouped model cards): double-clicking the title switches the CLI to it.</summary>
+    public bool IsClaudeAccountCard { get; }
+
+    /// <summary>
+    /// True when this card belongs to the Claude account the claude CLI / Claude Code on this
+    /// machine is logged into. Grouped model cards share their account's SourceProviderName.
+    /// </summary>
+    public bool IsActiveCliAccount
+    {
+        get => _isActiveCliAccount;
+        private set => SetField(ref _isActiveCliAccount, value);
+    }
+
+    public void SetActiveClaudeCliKey(string activeDisplayKey)
+    {
+        IsActiveCliAccount = !string.IsNullOrWhiteSpace(activeDisplayKey) &&
+            string.Equals(SourceProviderName, activeDisplayKey, StringComparison.OrdinalIgnoreCase);
+    }
+
     public void SetChecking(bool isChecking)
     {
         IsChecking = isChecking;
@@ -196,6 +217,12 @@ public sealed class ProviderUsageCard : INotifyPropertyChanged
 
         return $"{providerName} ({planName})";
     }
+
+    // Matches ProviderAccount.DisplayKey for Claude accounts: "Anthropic" or "Anthropic - <Label>"
+    // (but not "Anthropic API Credits", which is a separate balance card).
+    private static bool IsClaudeSubscriptionCard(string providerName) =>
+        string.Equals(providerName, KnownProviders.Anthropic, StringComparison.OrdinalIgnoreCase) ||
+        providerName.StartsWith(KnownProviders.Anthropic + " - ", StringComparison.OrdinalIgnoreCase);
 
     private static string GetConstrainedShortName(string providerName, string sourceProviderName, string accountLabel)
     {

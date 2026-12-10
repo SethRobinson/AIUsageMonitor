@@ -33,6 +33,9 @@ public sealed class TrayIconService : IDisposable
     private bool _suppressNextCancellationLog;
     private bool _suspendOverlayPlacementSave;
     private bool _disposed;
+    private bool _claudeAccountsWindowOpen;
+    private bool _claudeSwitchInProgress;
+    private ClaudeAccountSwitchService? _claudeSwitchService;
 
     public TrayIconService(UsageAggregatorService usageAggregatorService, AppSettingsService settingsService, AppLogService logService)
     {
@@ -48,6 +51,10 @@ public sealed class TrayIconService : IDisposable
         menu.Items.Add("Show Seth's AI Usage Monitor", null, (_, _) => Dispatch(ShowOverlay));
         menu.Items.Add("Refresh Now", null, (_, _) => Dispatch(() => _ = ManualRefreshAsync()));
         menu.Items.Add("Settings", null, (_, _) => Dispatch(ShowSettings));
+        var claudeCliMenu = new WinForms.ToolStripMenuItem("Claude CLI account");
+        claudeCliMenu.DropDownItems.Add(new WinForms.ToolStripMenuItem("Loading...") { Enabled = false });
+        claudeCliMenu.DropDownOpening += (_, _) => RebuildTrayClaudeCliMenu(claudeCliMenu);
+        menu.Items.Add(claudeCliMenu);
         menu.Items.Add("Logs", null, (_, _) => Dispatch(ShowLogs));
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => Dispatch(Exit));
@@ -173,6 +180,10 @@ public sealed class TrayIconService : IDisposable
         _overlayWindow.ApplyStartupPlacement(_settings.OverlayWindowPlacement);
         _overlayWindow.ReloadRequested += (_, _) => _ = ManualRefreshAsync();
         _overlayWindow.SettingsRequested += (_, _) => ShowSettings();
+        _overlayWindow.ClaudeAccountsRequested += (_, _) => ShowClaudeAccounts();
+        _overlayWindow.ClaudeCliAccountsProvider = GetClaudeCliMenuEntries;
+        _overlayWindow.ClaudeCliSwitchRequested += (_, accountId) => _ = SwitchClaudeCliAccountAsync(accountId);
+        _overlayWindow.ClaudeCliCardSwitchRequested += (_, displayKey) => SwitchClaudeCliAccountForCard(displayKey);
         _overlayWindow.LogsRequested += (_, _) => ShowLogs();
         _overlayWindow.ExitRequested += (_, _) => Exit();
         _overlayWindow.LocationChanged += OverlayWindowOnLocationChanged;
@@ -307,6 +318,158 @@ public sealed class TrayIconService : IDisposable
     {
         _refreshTimer.Stop();
         _refreshTimer.Start();
+    }
+
+    // Opens the Claude Accounts dialog directly (no detour through Settings) so switching the
+    // account the claude CLI / Claude Code uses is two clicks. The dialog saves account changes and
+    // CLI switches itself; the app keeps monitoring every account either way.
+    private void ShowClaudeAccounts()
+    {
+        if (_claudeAccountsWindowOpen)
+        {
+            return;
+        }
+
+        var window = new AnthropicAccountsWindow(_settingsService, _logService);
+        if (_overlayWindow?.IsVisible == true)
+        {
+            window.Owner = _overlayWindow;
+        }
+        else
+        {
+            window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+
+        // Like Settings: drop always-on-top so the login window the dialog may open isn't hidden.
+        _overlayWindow?.ApplyAlwaysOnTop(false);
+        _claudeAccountsWindowOpen = true;
+        try
+        {
+            window.ShowDialog();
+        }
+        finally
+        {
+            _claudeAccountsWindowOpen = false;
+            _overlayWindow?.ApplyAlwaysOnTop(_settings.AlwaysOnTop);
+        }
+
+        if (window.RefreshRequested)
+        {
+            _settings = _settingsService.Load();
+            _ = ManualRefreshAsync();
+        }
+    }
+
+    private IReadOnlyList<ClaudeCliMenuEntry> GetClaudeCliMenuEntries()
+    {
+        return ClaudeCliMenuEntry.Build(
+            _settingsService.Load().GetAccounts(KnownProviders.Anthropic),
+            _usageAggregatorService.GetClaudeCliSlotAccountUuid());
+    }
+
+    private void RebuildTrayClaudeCliMenu(WinForms.ToolStripMenuItem parent)
+    {
+        parent.DropDownItems.Clear();
+        var entries = GetClaudeCliMenuEntries();
+        foreach (var entry in entries)
+        {
+            var accountId = entry.AccountId;
+            var item = new WinForms.ToolStripMenuItem(entry.Label.Replace("&", "&&")) { Checked = entry.IsActive };
+            item.Click += (_, _) => Dispatch(() => _ = SwitchClaudeCliAccountAsync(accountId));
+            parent.DropDownItems.Add(item);
+        }
+
+        if (entries.Count == 0)
+        {
+            parent.DropDownItems.Add(new WinForms.ToolStripMenuItem("No saved Claude accounts") { Enabled = false });
+        }
+
+        parent.DropDownItems.Add(new WinForms.ToolStripSeparator());
+        parent.DropDownItems.Add("Manage accounts...", null, (_, _) => Dispatch(ShowClaudeAccounts));
+    }
+
+    // A click on a Claude card's account name: resolve the card's DisplayKey to its saved account.
+    private void SwitchClaudeCliAccountForCard(string displayKey)
+    {
+        var account = _settingsService.Load().GetAccounts(KnownProviders.Anthropic)
+            .FirstOrDefault(candidate => !candidate.IsDefault &&
+                string.Equals(candidate.DisplayKey, displayKey, StringComparison.OrdinalIgnoreCase));
+        if (account is null)
+        {
+            _notifyIcon.ShowBalloonTip(
+                6000,
+                "Claude CLI account not switched",
+                "This card is not a saved Claude account. Add it under 'Claude CLI account' > 'Manage accounts...' to switch to it with a double-click.",
+                WinForms.ToolTipIcon.Info);
+            return;
+        }
+
+        _ = SwitchClaudeCliAccountAsync(account.Id);
+    }
+
+    // One-click switch from the overlay/tray menus. Same service, checks and backups as the
+    // "Switch CLI to this" button in the Claude Accounts dialog; only the CLI login changes,
+    // every account stays monitored.
+    private async Task SwitchClaudeCliAccountAsync(string accountId)
+    {
+        if (_claudeSwitchInProgress || _claudeAccountsWindowOpen)
+        {
+            return;
+        }
+
+        var account = _settingsService.Load().GetAccounts(KnownProviders.Anthropic)
+            .FirstOrDefault(candidate => !candidate.IsDefault && candidate.Id == accountId);
+        if (account is null)
+        {
+            return;
+        }
+
+        _claudeSwitchInProgress = true;
+        try
+        {
+            _claudeSwitchService ??= new ClaudeAccountSwitchService(
+                _settingsService,
+                _logService,
+                new AnthropicAccountManagerService(_settingsService, _logService));
+
+            ClaudeAccountSwitchService.SwitchResult result;
+            try
+            {
+                result = await _claudeSwitchService.SwitchToAsync(account, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _logService.Error("Anthropic", $"Switching the Claude CLI account to '{account.Label}' failed: {ex}");
+                result = new ClaudeAccountSwitchService.SwitchResult(false, $"Could not switch to '{account.Label}': {ex.Message}");
+            }
+
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (!result.Succeeded)
+            {
+                _logService.Warning("Anthropic", result.Message);
+                UpdateLogSummary();
+            }
+
+            _notifyIcon.ShowBalloonTip(
+                6000,
+                result.Succeeded ? "Claude CLI account" : "Claude CLI account not switched",
+                result.Message,
+                result.Succeeded ? WinForms.ToolTipIcon.Info : WinForms.ToolTipIcon.Warning);
+
+            if (result.Succeeded && !result.AlreadyActive)
+            {
+                _settings = _settingsService.Load();
+                _ = ManualRefreshAsync();
+            }
+        }
+        finally
+        {
+            _claudeSwitchInProgress = false;
+        }
     }
 
     private void ShowSettings()
@@ -549,10 +712,12 @@ public sealed class TrayIconService : IDisposable
                     return;
                 }
 
+                _viewModel.SetActiveClaudeCliKey(_usageAggregatorService.ActiveClaudeCliDisplayKey);
                 _viewModel.ApplyProvider(provider);
                 UpdateLogSummary();
             }
 
+            _viewModel.SetActiveClaudeCliKey(_usageAggregatorService.ActiveClaudeCliDisplayKey);
             _viewModel.SetSnapshotMetadata(DateTimeOffset.Now);
             UpdateLogSummary();
         }
