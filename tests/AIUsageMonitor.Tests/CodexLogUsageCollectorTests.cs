@@ -106,6 +106,7 @@ public sealed class CodexLogUsageCollectorTests
     [TestMethod]
     public void SessionLogCreditsAreParsedAndShownAsABalanceRow()
     {
+        using var culture = CultureScope.Use("en-US"); // "2,389 credits" is culture-formatted.
         var now = new DateTimeOffset(2026, 9, 19, 12, 0, 0, TimeSpan.FromHours(9));
         var line = """
             {"timestamp":"2026-09-19T02:59:00.0000000Z","payload":{"rate_limits":{"limit_id":"codex","limit_name":null,"primary":{"used_percent":100.0,"window_minutes":10080,"resets_at":1789805715},"secondary":null,"credits":{"has_credits":true,"unlimited":false,"balance":"2388.6764000000"},"plan_type":"pro"}}}

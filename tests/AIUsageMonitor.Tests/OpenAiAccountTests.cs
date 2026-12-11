@@ -184,6 +184,21 @@ public sealed class OpenAiAccountTests
     [TestMethod]
     public void PurchasedCreditsBecomeABalanceRowNextToTheQuotaWindows()
     {
+        // "2,389 credits" is culture-formatted; pin en-US so the test also passes on e.g. de-DE.
+        var previousCulture = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        try
+        {
+            AssertPurchasedCreditsBecomeABalanceRow();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = previousCulture;
+        }
+    }
+
+    private static void AssertPurchasedCreditsBecomeABalanceRow()
+    {
         var result = OpenAiAccountUsageCollector.ParseUsage(new CodexAccountSnapshot("fake@example.com", "plus", Json("""
             {"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":1900000000},
               "credits":{"hasCredits":true,"unlimited":false,"balance":"2388.6764000000"},"planType":"pro"}}}
