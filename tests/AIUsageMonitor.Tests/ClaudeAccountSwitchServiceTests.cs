@@ -322,6 +322,81 @@ public sealed class ClaudeAccountSwitchServiceTests
     }
 
     [TestMethod]
+    public async Task OverlappingSwitchesFromSeparateServicesAreSerialized()
+    {
+        // Reproduces two switches started at once, e.g. one from the tray menu and one from the
+        // Claude Accounts dialog, each with its own service instance. The first is held at the
+        // profile lookup that rebuilds Work's identity block, i.e. after it already wrote Work's
+        // token into ~/.claude. Unguarded, the second switch then installs Personal completely and
+        // the first resumes by writing Work's /status identity next to Personal's token.
+        var personalDirectory = Path.Combine(_tempRoot, "accounts", "personal");
+        var homeAccountDirectory = Path.Combine(_tempRoot, "accounts", "home");
+        WriteCredentials(Path.Combine(_claudeDirectory, ".credentials.json"), "home-token");
+        WriteClaudeJson(Path.Combine(_homeDirectory, ".claude.json"), "uuid-home", "home@example.com");
+        WriteCredentials(Path.Combine(_accountDirectory, ".credentials.json"), "work-token"); // no .claude.json: forces the rebuild lookup
+        WriteCredentials(Path.Combine(personalDirectory, ".credentials.json"), "personal-token");
+        WriteClaudeJson(Path.Combine(personalDirectory, ".claude.json"), "uuid-personal", "personal@example.com");
+        WriteCredentials(Path.Combine(homeAccountDirectory, ".credentials.json"), "home-token");
+        WriteClaudeJson(Path.Combine(homeAccountDirectory, ".claude.json"), "uuid-home", "home@example.com");
+        var work = SaveAccounts(targetUuid: "uuid-work", extraAccount: new ProviderAccount
+        {
+            Id = "anthropic-home",
+            ProviderName = KnownProviders.Anthropic,
+            Label = "Home",
+            ConfigDir = homeAccountDirectory,
+            AccountUuid = "uuid-home"
+        });
+        _settingsService.Update(settings => settings.ProviderAccounts.Add(new ProviderAccount
+        {
+            Id = "anthropic-personal",
+            ProviderName = KnownProviders.Anthropic,
+            Label = "Personal",
+            ConfigDir = personalDirectory,
+            AccountUuid = "uuid-personal"
+        }));
+        var personal = _settingsService.Load().ProviderAccounts.Single(account => account.Id == "anthropic-personal");
+
+        var tokenUuids = new Dictionary<string, string>
+        {
+            ["home-token"] = "uuid-home",
+            ["work-token"] = "uuid-work",
+            ["personal-token"] = "uuid-personal"
+        };
+        var firstHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var trayService = CreateService("uuid-home", tokenUuids, async token =>
+        {
+            if (token == "work-token")
+            {
+                firstHeld.TrySetResult();
+                await releaseFirst.Task;
+            }
+        });
+        var dialogService = CreateService("uuid-home", tokenUuids);
+
+        var first = Task.Run(() => trayService.SwitchToAsync(work, CancellationToken.None));
+        await firstHeld.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = Task.Run(() => dialogService.SwitchToAsync(personal, CancellationToken.None));
+
+        await Task.Delay(300);
+        Assert.IsFalse(second.IsCompleted, "the second switch must wait while the first one is still running");
+
+        releaseFirst.SetResult();
+        var results = await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.IsTrue(results.All(result => result.Succeeded), string.Join(" | ", results.Select(result => result.Message)));
+        var slotToken = JsonNode.Parse(File.ReadAllText(Path.Combine(_claudeDirectory, ".credentials.json")))!
+            ["claudeAiOauth"]?["accessToken"]?.GetValue<string>();
+        var shownUuid = JsonNode.Parse(File.ReadAllText(Path.Combine(_homeDirectory, ".claude.json")))!
+            ["oauthAccount"]?["accountUuid"]?.GetValue<string>();
+        Assert.AreEqual("personal-token", slotToken, "the switch that started last wins");
+        Assert.AreEqual("uuid-personal", shownUuid, "claude /status must show the account the token authenticates as");
+        StringAssert.Contains(File.ReadAllText(Path.Combine(_accountDirectory, ".credentials.json")), "work-token",
+            "Work's own credentials must not be overwritten by another account's token");
+        StringAssert.Contains(File.ReadAllText(Path.Combine(homeAccountDirectory, ".credentials.json")), "home-token");
+    }
+
+    [TestMethod]
     public async Task SwitchWithoutTargetLoginFails()
     {
         var target = SaveAccounts(targetUuid: "uuid-work");
@@ -390,14 +465,22 @@ public sealed class ClaudeAccountSwitchServiceTests
         return target;
     }
 
-    private ClaudeAccountSwitchService CreateService(string profileUuid, IDictionary<string, string>? tokenUuids = null)
+    private ClaudeAccountSwitchService CreateService(
+        string profileUuid,
+        IDictionary<string, string>? tokenUuids = null,
+        Func<string, Task>? beforeProfileReply = null)
     {
-        var handler = new ScriptedHttpHandler(request =>
+        var handler = new ScriptedHttpHandler(async request =>
         {
             var uri = request.RequestUri?.AbsolutePath ?? string.Empty;
             if (uri.Contains("/oauth/profile", StringComparison.OrdinalIgnoreCase))
             {
                 var token = request.Headers.Authorization?.Parameter ?? string.Empty;
+                if (beforeProfileReply is not null)
+                {
+                    await beforeProfileReply(token);
+                }
+
                 var uuid = tokenUuids is not null && tokenUuids.TryGetValue(token, out var mappedUuid)
                     ? mappedUuid
                     : profileUuid;
@@ -464,13 +547,13 @@ public sealed class ClaudeAccountSwitchServiceTests
         File.WriteAllText(path, credentials.ToJsonString());
     }
 
-    private sealed class ScriptedHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    private sealed class ScriptedHttpHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            return Task.FromResult(responder(request));
+            return responder(request);
         }
     }
 }

@@ -198,6 +198,30 @@ public sealed class MultiAccountAggregationTests
     }
 
     [TestMethod]
+    public void UnknownLiveIdentityDoesNotMarkThePreviousAccountFromSettings()
+    {
+        // The CLI token just changed and its identity is not known yet (no cached oauthAccount
+        // block, no verified profile). Settings still remember Work in the slot; Work must not be
+        // marked, matching the quick-switch menu, which shows no check mark in this state.
+        using var context = AggregatorContext.CreateWithDefaultCollectors(
+            settings =>
+            {
+                settings.ProviderAccounts.Add(CreateDefaultAccount("uuid-work"));
+                var work = CreateManagedAccount("work", "Work");
+                work.AccountUuid = "uuid-work";
+                settings.ProviderAccounts.Add(work);
+            },
+            home =>
+            {
+                WriteSlotLogin(home, "uuid-new", "new@example.com");
+                File.Delete(Path.Combine(home, ".claude.json"));
+            });
+
+        Assert.AreEqual(string.Empty, context.Aggregator.GetClaudeCliSlotAccountUuid(), "precondition: identity unknown");
+        Assert.AreEqual(string.Empty, context.Aggregator.ResolveActiveClaudeCliDisplayKey());
+    }
+
+    [TestMethod]
     public void NoClaudeCliCardIsMarkedWhenTheSlotIsLoggedOut()
     {
         using var context = AggregatorContext.CreateWithDefaultCollectors(settings =>

@@ -345,9 +345,12 @@ public sealed class UsageAggregatorService
 
     internal string ResolveActiveClaudeCliDisplayKey() => ResolveActiveClaudeCliDisplayKey(_settingsService.Load());
 
-    // The card to mark as "Claude Code active": the saved account whose uuid owns the slot, or,
-    // with no saved accounts, the visible default slot card itself. A slot logged into an account
-    // that is not monitored marks nothing.
+    // The card to mark as "Claude Code active". With no saved accounts the visible default card
+    // IS the slot, so it is marked whenever the slot is logged in. Otherwise only the saved account
+    // whose uuid matches the LIVE slot identity (the same lookup as the quick-switch menu) is
+    // marked. Never fall back to the uuid stored in settings: right after the token changed it
+    // still names the previous account, and marking that account would be wrong. An unknown
+    // identity or an unmonitored login marks nothing.
     private string ResolveActiveClaudeCliDisplayKey(AppSettings settings)
     {
         if (_slotIdentityService is null || !_slotIdentityService.HasLogin || !settings.IsProviderEnabled(KnownProviders.Anthropic))
@@ -355,13 +358,18 @@ public sealed class UsageAggregatorService
             return string.Empty;
         }
 
-        var slotUuid = ResolveSlotAccountUuid(settings.GetAccounts(KnownProviders.Anthropic));
         var monitored = settings.GetMonitoringAccounts(KnownProviders.Anthropic).Where(account => account.Enabled).ToList();
-        var match = string.IsNullOrWhiteSpace(slotUuid)
-            ? null
+        var defaultCard = monitored.FirstOrDefault(account => account.IsDefault);
+        if (defaultCard is not null)
+        {
+            return defaultCard.DisplayKey;
+        }
+
+        var liveUuid = GetClaudeCliSlotAccountUuid();
+        return string.IsNullOrWhiteSpace(liveUuid)
+            ? string.Empty
             : monitored.FirstOrDefault(account => !account.IsDefault &&
-                string.Equals(account.AccountUuid, slotUuid, StringComparison.OrdinalIgnoreCase));
-        return match?.DisplayKey ?? monitored.FirstOrDefault(account => account.IsDefault)?.DisplayKey ?? string.Empty;
+                string.Equals(account.AccountUuid, liveUuid, StringComparison.OrdinalIgnoreCase))?.DisplayKey ?? string.Empty;
     }
 
     // Which account owns the ~/.claude slot is detected from the slot itself, never from
