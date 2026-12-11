@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -32,6 +33,12 @@ public sealed class ClaudeAccountSwitchService
         "apimonitor-usage.json"
     ];
 
+    // One switch at a time per ~/.claude, across EVERY service instance (tray/overlay menus and the
+    // Claude Accounts dialog each own one). A switch awaits profile lookups between reading and
+    // writing the slot, so two overlapping switches could interleave their writes and leave the
+    // token of one account next to the /status identity block of another.
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> SlotSwitchLocks = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly AppSettingsService _settingsService;
     private readonly AppLogService _logService;
     private readonly AnthropicAccountManagerService _accountManager;
@@ -55,6 +62,23 @@ public sealed class ClaudeAccountSwitchService
     public sealed record SwitchResult(bool Succeeded, string Message, bool AlreadyActive = false);
 
     public async Task<SwitchResult> SwitchToAsync(ProviderAccount target, CancellationToken cancellationToken)
+    {
+        var slotLock = GetSlotSwitchLock();
+        await slotLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await SwitchToCoreAsync(target, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            slotLock.Release();
+        }
+    }
+
+    private SemaphoreSlim GetSlotSwitchLock() =>
+        SlotSwitchLocks.GetOrAdd(Path.GetFullPath(Path.Combine(_homeDirectory, ".claude")), _ => new SemaphoreSlim(1, 1));
+
+    private async Task<SwitchResult> SwitchToCoreAsync(ProviderAccount target, CancellationToken cancellationToken)
     {
         if (target.IsDefault)
         {
@@ -255,7 +279,17 @@ public sealed class ClaudeAccountSwitchService
             return false;
         }
 
-        return await RepairIdentityBlocksAsync(activeAccount, defaultCredentialsPath, cancellationToken).ConfigureAwait(false);
+        // Writes the same identity blocks as a switch, so it shares the switch guard.
+        var slotLock = GetSlotSwitchLock();
+        await slotLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await RepairIdentityBlocksAsync(activeAccount, defaultCredentialsPath, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            slotLock.Release();
+        }
     }
 
     // Makes the cached identity blocks (target dir and home) agree with the account the

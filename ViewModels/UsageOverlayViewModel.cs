@@ -11,6 +11,7 @@ public sealed class UsageOverlayViewModel : INotifyPropertyChanged
     private string _generatedAtText = "Waiting for usage data";
     private string _autoRefreshText = "Auto refresh every 20 minutes";
     private string _logSummaryText = "No recent errors";
+    private string _activeClaudeCliKey = string.Empty;
     private string _errorMessage = string.Empty;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -59,7 +60,7 @@ public sealed class UsageOverlayViewModel : INotifyPropertyChanged
 
         foreach (var provider in snapshot.Providers.SelectMany(ExpandDisplayProviders))
         {
-            Providers.Add(new ProviderUsageCard(provider));
+            Providers.Add(CreateCard(provider));
         }
 
         OnPropertyChanged(nameof(HasProviders));
@@ -71,7 +72,7 @@ public sealed class UsageOverlayViewModel : INotifyPropertyChanged
     public void ApplyProvider(ProviderUsage provider)
     {
         var cards = ExpandDisplayProviders(provider)
-            .Select(displayProvider => new ProviderUsageCard(displayProvider))
+            .Select(CreateCard)
             .ToList();
         var existingIndex = FindFirstSourceProviderIndex(provider.Name);
 
@@ -96,6 +97,29 @@ public sealed class UsageOverlayViewModel : INotifyPropertyChanged
         ErrorMessage = string.Empty;
     }
 
+    /// <summary>Marks the cards of the Claude account the claude CLI / Claude Code is logged into.</summary>
+    public void SetActiveClaudeCliKey(string activeDisplayKey)
+    {
+        activeDisplayKey ??= string.Empty;
+        if (string.Equals(_activeClaudeCliKey, activeDisplayKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _activeClaudeCliKey = activeDisplayKey;
+        foreach (var card in Providers)
+        {
+            card.SetActiveClaudeCliKey(_activeClaudeCliKey);
+        }
+    }
+
+    private ProviderUsageCard CreateCard(ProviderUsage provider)
+    {
+        var card = new ProviderUsageCard(provider);
+        card.SetActiveClaudeCliKey(_activeClaudeCliKey);
+        return card;
+    }
+
     public void SetSnapshotMetadata(DateTimeOffset generatedAt)
     {
         GeneratedAtText = $"Updated {generatedAt.ToLocalTime():MMM d, yyyy h:mm tt}";
@@ -117,7 +141,7 @@ public sealed class UsageOverlayViewModel : INotifyPropertyChanged
             Providers.Clear();
             foreach (var name in names)
             {
-                var card = new ProviderUsageCard(new ProviderUsage
+                var card = CreateCard(new ProviderUsage
                 {
                     Name = name,
                     Source = "Live/local collectors",

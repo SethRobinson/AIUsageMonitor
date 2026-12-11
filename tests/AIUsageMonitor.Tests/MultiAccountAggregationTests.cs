@@ -154,6 +154,127 @@ public sealed class MultiAccountAggregationTests
         CollectionAssert.DoesNotContain(providerNames, KnownProviders.Anthropic);
     }
 
+    [DataTestMethod]
+    [DataRow("uuid-work", "Anthropic - Work")]
+    [DataRow("uuid-personal", "Anthropic - Personal")]
+    [DataRow("uuid-other", "")]
+    public void ActiveClaudeCliCardFollowsTheLiveSlotLogin(string slotUuid, string expectedKey)
+    {
+        // Settings still remember Work in the slot; only the live login decides which card is marked.
+        using var context = AggregatorContext.CreateWithDefaultCollectors(
+            settings =>
+            {
+                settings.ProviderAccounts.Add(CreateDefaultAccount("uuid-work"));
+                var work = CreateManagedAccount("work", "Work");
+                work.AccountUuid = "uuid-work";
+                settings.ProviderAccounts.Add(work);
+                var personal = CreateManagedAccount("personal", "Personal");
+                personal.AccountUuid = "uuid-personal";
+                settings.ProviderAccounts.Add(personal);
+            },
+            home => WriteSlotLogin(home, slotUuid, $"{slotUuid}@example.com"));
+
+        Assert.AreEqual(expectedKey, context.Aggregator.ResolveActiveClaudeCliDisplayKey());
+    }
+
+    [TestMethod]
+    public void ClaudeCliQuickSwitchMenuListsSavedAccountsAndChecksTheLiveOne()
+    {
+        var work = CreateManagedAccount("work", "Work");
+        work.AccountUuid = "uuid-work";
+        var personal = CreateManagedAccount("personal", "  Personal  ");
+        personal.AccountUuid = "uuid-personal";
+        var accounts = new[] { CreateDefaultAccount("uuid-work"), work, personal };
+
+        var entries = ClaudeCliMenuEntry.Build(accounts, "UUID-PERSONAL");
+
+        CollectionAssert.AreEqual(new[] { "Work", "Personal" }, entries.Select(entry => entry.Label).ToList(),
+            "the hidden ~/.claude default entry is never a switch target");
+        Assert.IsFalse(entries.Single(entry => entry.AccountId == work.Id).IsActive,
+            "the stale stored default uuid must not decide the check mark");
+        Assert.IsTrue(entries.Single(entry => entry.AccountId == personal.Id).IsActive);
+        Assert.IsTrue(ClaudeCliMenuEntry.Build(accounts, string.Empty).All(entry => !entry.IsActive),
+            "a logged-out CLI checks nothing");
+    }
+
+    [TestMethod]
+    public void UnknownLiveIdentityDoesNotMarkThePreviousAccountFromSettings()
+    {
+        // The CLI token just changed and its identity is not known yet (no cached oauthAccount
+        // block, no verified profile). Settings still remember Work in the slot; Work must not be
+        // marked, matching the quick-switch menu, which shows no check mark in this state.
+        using var context = AggregatorContext.CreateWithDefaultCollectors(
+            settings =>
+            {
+                settings.ProviderAccounts.Add(CreateDefaultAccount("uuid-work"));
+                var work = CreateManagedAccount("work", "Work");
+                work.AccountUuid = "uuid-work";
+                settings.ProviderAccounts.Add(work);
+            },
+            home =>
+            {
+                WriteSlotLogin(home, "uuid-new", "new@example.com");
+                File.Delete(Path.Combine(home, ".claude.json"));
+            });
+
+        Assert.AreEqual(string.Empty, context.Aggregator.GetClaudeCliSlotAccountUuid(), "precondition: identity unknown");
+        Assert.AreEqual(string.Empty, context.Aggregator.ResolveActiveClaudeCliDisplayKey());
+    }
+
+    [TestMethod]
+    public void NoClaudeCliCardIsMarkedWhenTheSlotIsLoggedOut()
+    {
+        using var context = AggregatorContext.CreateWithDefaultCollectors(settings =>
+        {
+            settings.ProviderAccounts.Add(CreateDefaultAccount("uuid-work"));
+            var work = CreateManagedAccount("work", "Work");
+            work.AccountUuid = "uuid-work";
+            settings.ProviderAccounts.Add(work);
+        });
+
+        Assert.AreEqual(string.Empty, context.Aggregator.ResolveActiveClaudeCliDisplayKey());
+    }
+
+    [TestMethod]
+    public void LegacyDefaultSlotCardIsMarkedWhenLoggedIn()
+    {
+        using var context = AggregatorContext.CreateWithDefaultCollectors(
+            _ => { },
+            home => WriteSlotLogin(home, "uuid-me", "me@example.com"));
+
+        Assert.AreEqual(KnownProviders.Anthropic, context.Aggregator.ResolveActiveClaudeCliDisplayKey());
+    }
+
+    [TestMethod]
+    public void ActiveClaudeCliMarkFollowsTheAccountAcrossItsGroupedCards()
+    {
+        var viewModel = new UsageOverlayViewModel();
+        viewModel.ApplyProvider(BuildUsage("Anthropic - Work", 10));
+        viewModel.ApplyProvider(BuildUsage("Anthropic - Personal", 20));
+        viewModel.ApplyProvider(new ProviderUsage
+        {
+            Name = "Anthropic - Personal",
+            SourceProviderName = "Anthropic - Personal",
+            Windows =
+            [
+                new UsageWindow { Title = "5h", Limit = 100, Used = 5, Remaining = 95 },
+                new UsageWindow { Title = "Fable", DisplayGroupName = "Fable", Limit = 100, Used = 50, Remaining = 50 }
+            ]
+        });
+
+        viewModel.SetActiveClaudeCliKey("Anthropic - Personal");
+        var personalCards = viewModel.Providers.Where(card => card.SourceProviderName == "Anthropic - Personal").ToList();
+        Assert.IsTrue(personalCards.Count >= 2, "the grouped model card must exist for this check");
+        Assert.IsTrue(personalCards.All(card => card.IsActiveCliAccount));
+        Assert.IsFalse(viewModel.Providers.Single(card => card.SourceProviderName == "Anthropic - Work").IsActiveCliAccount);
+
+        // A switch moves the mark; cards rebuilt by the next refresh keep it.
+        viewModel.SetActiveClaudeCliKey("Anthropic - Work");
+        viewModel.ApplyProvider(BuildUsage("Anthropic - Work", 30));
+        Assert.IsTrue(viewModel.Providers.Single(card => card.SourceProviderName == "Anthropic - Work").IsActiveCliAccount);
+        Assert.IsTrue(viewModel.Providers.Where(card => card.SourceProviderName == "Anthropic - Personal").All(card => !card.IsActiveCliAccount));
+    }
+
     [TestMethod]
     public void LoggedOutSlotCollectsEveryManagedAccountFromItsOwnDir()
     {
