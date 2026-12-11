@@ -21,3 +21,7 @@ final/
 *.user
 *.suo
 *.userosscache
+
+# Per-checkout agent notes; AGENTS.md says these must never be committed
+agents_local.md
+agents_secret.md
