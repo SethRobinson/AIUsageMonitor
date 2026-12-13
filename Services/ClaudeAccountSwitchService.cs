@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -32,6 +33,12 @@ public sealed class ClaudeAccountSwitchService
         "apimonitor-usage.json"
     ];
 
+    // One switch at a time per ~/.claude, across EVERY service instance (tray/overlay menus and the
+    // Claude Accounts dialog each own one). A switch awaits profile lookups between reading and
+    // writing the slot, so two overlapping switches could interleave their writes and leave the
+    // token of one account next to the /status identity block of another.
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> SlotSwitchLocks = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly AppSettingsService _settingsService;
     private readonly AppLogService _logService;
     private readonly AnthropicAccountManagerService _accountManager;
@@ -55,6 +62,23 @@ public sealed class ClaudeAccountSwitchService
     public sealed record SwitchResult(bool Succeeded, string Message, bool AlreadyActive = false);
 
     public async Task<SwitchResult> SwitchToAsync(ProviderAccount target, CancellationToken cancellationToken)
+    {
+        var slotLock = GetSlotSwitchLock();
+        await slotLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await SwitchToCoreAsync(target, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            slotLock.Release();
+        }
+    }
+
+    private SemaphoreSlim GetSlotSwitchLock() =>
+        SlotSwitchLocks.GetOrAdd(Path.GetFullPath(Path.Combine(_homeDirectory, ".claude")), _ => new SemaphoreSlim(1, 1));
+
+    private async Task<SwitchResult> SwitchToCoreAsync(ProviderAccount target, CancellationToken cancellationToken)
     {
         if (target.IsDefault)
         {
@@ -250,12 +274,39 @@ public sealed class ClaudeAccountSwitchService
     public async Task<bool> RepairIdentityCacheAsync(ProviderAccount activeAccount, CancellationToken cancellationToken)
     {
         var defaultCredentialsPath = Path.Combine(_homeDirectory, ".claude", ".credentials.json");
-        if (!File.Exists(defaultCredentialsPath))
-        {
-            return false;
-        }
 
-        return await RepairIdentityBlocksAsync(activeAccount, defaultCredentialsPath, cancellationToken).ConfigureAwait(false);
+        // Writes the same identity blocks as a switch, so it shares the switch guard.
+        var slotLock = GetSlotSwitchLock();
+        await slotLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!File.Exists(defaultCredentialsPath) || string.IsNullOrWhiteSpace(activeAccount.AccountUuid))
+            {
+                return false;
+            }
+
+            // The caller chose activeAccount before waiting for the guard, and a switch that held
+            // it may have replaced the slot token since. Re-check under the guard: unless the
+            // current token still authenticates as activeAccount, write nothing, or the queued
+            // repair would put the previous account's /status identity next to the new token.
+            var liveIdentity = await _accountManager
+                .TryFetchIdentityAsync(defaultCredentialsPath, cancellationToken)
+                .ConfigureAwait(false);
+            if (liveIdentity is null ||
+                !string.Equals(liveIdentity.Uuid, activeAccount.AccountUuid, StringComparison.OrdinalIgnoreCase))
+            {
+                _logService.Info(
+                    "Anthropic",
+                    $"Skipped the identity repair for '{activeAccount.Label}': the current ~/.claude login is no longer verified as that account.");
+                return false;
+            }
+
+            return await RepairIdentityBlocksAsync(activeAccount, defaultCredentialsPath, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            slotLock.Release();
+        }
     }
 
     // Makes the cached identity blocks (target dir and home) agree with the account the

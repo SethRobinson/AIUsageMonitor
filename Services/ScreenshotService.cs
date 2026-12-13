@@ -24,6 +24,9 @@ internal static class ScreenshotService
         var snapshot = RebaseSnapshot(new UsageDataService().Load(), DateTimeOffset.Now);
         viewModel.ApplySnapshot(snapshot);
         ApplyCheckingState(viewModel, snapshot);
+        // Show the "Claude Code active" marker on the first fake Claude account.
+        viewModel.SetActiveClaudeCliKey(snapshot.Providers
+            .FirstOrDefault(provider => provider.Name.StartsWith(KnownProviders.Anthropic + " - ", StringComparison.Ordinal))?.Name ?? string.Empty);
 
         var window = new UsageOverlayWindow
         {

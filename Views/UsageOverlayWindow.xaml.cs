@@ -9,6 +9,8 @@ using System.Windows.Threading;
 using AIUsageMonitor.Models;
 using AIUsageMonitor.Services;
 using AIUsageMonitor.ViewModels;
+using WpfMenuItem = System.Windows.Controls.MenuItem;
+using WpfSeparator = System.Windows.Controls.Separator;
 
 namespace AIUsageMonitor.Views;
 
@@ -92,6 +94,17 @@ public partial class UsageOverlayWindow : Window
     public event EventHandler? ReloadRequested;
 
     public event EventHandler? SettingsRequested;
+
+    public event EventHandler? ClaudeAccountsRequested;
+
+    /// <summary>Raised with the account id when a Claude account is picked in the context menu.</summary>
+    public event EventHandler<string>? ClaudeCliSwitchRequested;
+
+    /// <summary>Raised with the card's account DisplayKey when a Claude account title is double-clicked.</summary>
+    public event EventHandler<string>? ClaudeCliCardSwitchRequested;
+
+    /// <summary>Supplies the saved Claude accounts (and which one the CLI uses) when the menu opens.</summary>
+    public Func<IReadOnlyList<ClaudeCliMenuEntry>>? ClaudeCliAccountsProvider { get; set; }
 
     public event EventHandler? LogsRequested;
 
@@ -291,6 +304,45 @@ public partial class UsageOverlayWindow : Window
         SettingsRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    private void ClaudeCliMenuOnSubmenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not WpfMenuItem parent || !ReferenceEquals(e.OriginalSource, parent))
+        {
+            return;
+        }
+
+        parent.Items.Clear();
+        var entries = ClaudeCliAccountsProvider?.Invoke() ?? [];
+        foreach (var entry in entries)
+        {
+            var accountId = entry.AccountId;
+            // Underscores would become access keys in a WPF header.
+            var item = new WpfMenuItem { Header = entry.Label.Replace("_", "__"), IsChecked = entry.IsActive };
+            item.Click += (_, _) => ClaudeCliSwitchRequested?.Invoke(this, accountId);
+            parent.Items.Add(item);
+        }
+
+        if (entries.Count == 0)
+        {
+            parent.Items.Add(new WpfMenuItem { Header = "No saved Claude accounts", IsEnabled = false });
+        }
+
+        parent.Items.Add(new WpfSeparator());
+        var manage = new WpfMenuItem { Header = "Manage accounts..." };
+        manage.Click += ClaudeAccountsMenuItemOnClick;
+        parent.Items.Add(manage);
+    }
+
+    private void ClaudeAccountsMenuItemOnClick(object sender, RoutedEventArgs e)
+    {
+        ClaudeAccountsRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ClaudeAccountsButtonOnClick(object sender, RoutedEventArgs e)
+    {
+        ClaudeAccountsRequested?.Invoke(this, EventArgs.Empty);
+    }
+
     private void LogsMenuItemOnClick(object sender, RoutedEventArgs e)
     {
         LogsRequested?.Invoke(this, EventArgs.Empty);
@@ -334,7 +386,34 @@ public partial class UsageOverlayWindow : Window
             return;
         }
 
+        // Like a window title bar: press-and-drag moves the window, a double-click on a Claude
+        // account title switches the claude CLI / Claude Code to that account.
+        if (e.ClickCount == 2 &&
+            FindCardTitle(source) is { DataContext: ProviderUsageCard { IsClaudeAccountCard: true } card })
+        {
+            ClaudeCliCardSwitchRequested?.Invoke(this, card.SourceProviderName);
+            e.Handled = true;
+            return;
+        }
+
         BeginDragMove(e);
+    }
+
+    private static FrameworkElement? FindCardTitle(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is FrameworkElement { Tag: "CardTitle" } title)
+            {
+                return title;
+            }
+
+            source = source is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(source)
+                : LogicalTreeHelper.GetParent(source);
+        }
+
+        return null;
     }
 
     private void ResizeThumbOnDragStarted(object sender, DragStartedEventArgs e)

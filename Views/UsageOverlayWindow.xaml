@@ -54,6 +54,17 @@
             </DrawingImage.Drawing>
         </DrawingImage>
 
+        <!-- Card titles. On Claude account cards a double-click switches the claude CLI / Claude Code
+             to that account (single click and drag still move the window). -->
+        <Style x:Key="CardTitleStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="Tag" Value="CardTitle" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsClaudeAccountCard}" Value="True">
+                    <Setter Property="Cursor" Value="Hand" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="FullOnlyElementStyle" TargetType="{x:Type FrameworkElement}">
             <Setter Property="Visibility" Value="Visible" />
             <Style.Triggers>
@@ -176,6 +187,10 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="8" />
             <Style.Triggers>
+                <!-- The account the claude CLI / Claude Code is logged into gets a frame in its accent colour. -->
+                <DataTrigger Binding="{Binding IsActiveCliAccount}" Value="True">
+                    <Setter Property="BorderBrush" Value="{Binding AccentBrush}" />
+                </DataTrigger>
                 <!-- The hover popup only adds information when the card is too small to show it all. -->
                 <DataTrigger Binding="{Binding CardDetailLevel, RelativeSource={RelativeSource AncestorType=Window}}" Value="Full">
                     <Setter Property="ToolTipService.IsEnabled" Value="False" />
@@ -375,6 +390,11 @@
                           Click="RefreshMenuItemOnClick" />
                 <MenuItem Header="Settings"
                           Click="SettingsMenuItemOnClick" />
+                <MenuItem Header="Claude CLI account"
+                          SubmenuOpened="ClaudeCliMenuOnSubmenuOpened">
+                    <MenuItem Header="Loading..."
+                              IsEnabled="False" />
+                </MenuItem>
                 <MenuItem Header="Logs"
                           Click="LogsMenuItemOnClick" />
                 <Separator />
@@ -716,14 +736,22 @@
                                                         Margin="0,0,12,0"
                                                         Background="{Binding AccentBrush}"
                                                         CornerRadius="2" />
-                                                <TextBlock Grid.Column="1"
-                                                           Text="{Binding Name}"
-                                                           Margin="0,0,12,0"
-                                                           Foreground="#F3F4F6"
-                                                           FontSize="18"
-                                                           FontWeight="SemiBold"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="1"
+                                                            Margin="0,0,12,0"
+                                                            VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}"
+                                                               Style="{StaticResource CardTitleStyle}"
+                                                               Foreground="#F3F4F6"
+                                                               FontSize="18"
+                                                               FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Margin="0,2,0,0"
+                                                               Text="Claude Code active"
+                                                               Foreground="{Binding AccentBrush}"
+                                                               FontSize="11"
+                                                               FontWeight="SemiBold"
+                                                               Visibility="{Binding IsActiveCliAccount, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                                </StackPanel>
                                                 <StackPanel Grid.Column="2"
                                                             HorizontalAlignment="Right">
                                                     <Border Padding="9,4"
@@ -837,6 +865,7 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="{Binding CompactSummaryText}"
+                                                           Style="{StaticResource CardTitleStyle}"
                                                            Foreground="#F3F4F6"
                                                            FontSize="15"
                                                            FontWeight="SemiBold"
@@ -935,6 +964,7 @@
                                             </Grid.RowDefinitions>
                                             <TextBlock Grid.Row="0"
                                                        Text="{Binding MiniSummaryText}"
+                                                       Style="{StaticResource CardTitleStyle}"
                                                        Foreground="#F3F4F6"
                                                        FontSize="12"
                                                        FontWeight="SemiBold"
@@ -1011,6 +1041,7 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="{Binding MiniSummaryText}"
+                                                           Style="{StaticResource CardTitleStyle}"
                                                            Foreground="#F3F4F6"
                                                            FontSize="12"
                                                            FontWeight="SemiBold"
@@ -1085,6 +1116,24 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            ToolTip="Choose which Claude account the claude CLI / Claude Code on this computer uses. The monitor keeps showing every account."
+                            Click="ClaudeAccountsButtonOnClick">
+                        <Button.Style>
+                            <Style TargetType="Button"
+                                   BasedOn="{StaticResource IconButtonStyle}">
+                                <Setter Property="Width" Value="Auto" />
+                                <Setter Property="Height" Value="26" />
+                                <Setter Property="Margin" Value="0" />
+                                <Setter Property="FontSize" Value="11" />
+                            </Style>
+                        </Button.Style>
+                        <TextBlock Margin="10,0"
+                                   Text="Switch Claude CLI account"
+                                   FontWeight="SemiBold" />
+                    </Button>
                     <TextBlock Grid.Column="1"
                                Margin="16,0,0,0"
                                Text="{Binding LogSummaryText}"
