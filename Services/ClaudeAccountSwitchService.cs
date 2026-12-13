@@ -274,16 +274,33 @@ public sealed class ClaudeAccountSwitchService
     public async Task<bool> RepairIdentityCacheAsync(ProviderAccount activeAccount, CancellationToken cancellationToken)
     {
         var defaultCredentialsPath = Path.Combine(_homeDirectory, ".claude", ".credentials.json");
-        if (!File.Exists(defaultCredentialsPath))
-        {
-            return false;
-        }
 
         // Writes the same identity blocks as a switch, so it shares the switch guard.
         var slotLock = GetSlotSwitchLock();
         await slotLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (!File.Exists(defaultCredentialsPath) || string.IsNullOrWhiteSpace(activeAccount.AccountUuid))
+            {
+                return false;
+            }
+
+            // The caller chose activeAccount before waiting for the guard, and a switch that held
+            // it may have replaced the slot token since. Re-check under the guard: unless the
+            // current token still authenticates as activeAccount, write nothing, or the queued
+            // repair would put the previous account's /status identity next to the new token.
+            var liveIdentity = await _accountManager
+                .TryFetchIdentityAsync(defaultCredentialsPath, cancellationToken)
+                .ConfigureAwait(false);
+            if (liveIdentity is null ||
+                !string.Equals(liveIdentity.Uuid, activeAccount.AccountUuid, StringComparison.OrdinalIgnoreCase))
+            {
+                _logService.Info(
+                    "Anthropic",
+                    $"Skipped the identity repair for '{activeAccount.Label}': the current ~/.claude login is no longer verified as that account.");
+                return false;
+            }
+
             return await RepairIdentityBlocksAsync(activeAccount, defaultCredentialsPath, cancellationToken).ConfigureAwait(false);
         }
         finally

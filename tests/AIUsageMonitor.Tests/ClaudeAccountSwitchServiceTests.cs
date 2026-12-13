@@ -397,6 +397,92 @@ public sealed class ClaudeAccountSwitchServiceTests
     }
 
     [TestMethod]
+    public async Task QueuedIdentityRepairDoesNotUndoACompletedSwitch()
+    {
+        // Personal is active. A tray switch to Work is held at its profile lookup while it holds
+        // the shared guard. The dialog, which still sees Personal as active, queues a repair for
+        // Personal. Once the switch finishes, the repair must notice the token is now Work's and
+        // write nothing, instead of copying Personal back into the /status identity block.
+        var personalDirectory = Path.Combine(_tempRoot, "accounts", "personal");
+        WriteCredentials(Path.Combine(_claudeDirectory, ".credentials.json"), "personal-token");
+        WriteClaudeJson(Path.Combine(_homeDirectory, ".claude.json"), "uuid-personal", "personal@example.com");
+        WriteCredentials(Path.Combine(_accountDirectory, ".credentials.json"), "work-token"); // no .claude.json: forces the rebuild lookup
+        WriteCredentials(Path.Combine(personalDirectory, ".credentials.json"), "personal-token");
+        WriteClaudeJson(Path.Combine(personalDirectory, ".claude.json"), "uuid-personal", "personal@example.com");
+        var work = SaveAccounts(targetUuid: "uuid-work", extraAccount: new ProviderAccount
+        {
+            Id = "anthropic-personal",
+            ProviderName = KnownProviders.Anthropic,
+            Label = "Personal",
+            ConfigDir = personalDirectory,
+            AccountUuid = "uuid-personal"
+        });
+        var personal = _settingsService.Load().ProviderAccounts.Single(account => account.Id == "anthropic-personal");
+
+        var tokenUuids = new Dictionary<string, string>
+        {
+            ["work-token"] = "uuid-work",
+            ["personal-token"] = "uuid-personal"
+        };
+        var switchHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSwitch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var trayService = CreateService("uuid-personal", tokenUuids, async token =>
+        {
+            if (token == "work-token")
+            {
+                switchHeld.TrySetResult();
+                await releaseSwitch.Task;
+            }
+        });
+        var dialogService = CreateService("uuid-personal", tokenUuids);
+
+        var switchTask = Task.Run(() => trayService.SwitchToAsync(work, CancellationToken.None));
+        await switchHeld.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var repairTask = Task.Run(() => dialogService.RepairIdentityCacheAsync(personal, CancellationToken.None));
+
+        await Task.Delay(300);
+        Assert.IsFalse(repairTask.IsCompleted, "the repair must wait while the switch holds the guard");
+
+        releaseSwitch.SetResult();
+        var switchResult = await switchTask.WaitAsync(TimeSpan.FromSeconds(10));
+        var repaired = await repairTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.IsTrue(switchResult.Succeeded, switchResult.Message);
+        Assert.IsFalse(repaired, "a repair for an account that is no longer active must write nothing");
+        var slotToken = JsonNode.Parse(File.ReadAllText(Path.Combine(_claudeDirectory, ".credentials.json")))!
+            ["claudeAiOauth"]?["accessToken"]?.GetValue<string>();
+        var shownUuid = JsonNode.Parse(File.ReadAllText(Path.Combine(_homeDirectory, ".claude.json")))!
+            ["oauthAccount"]?["accountUuid"]?.GetValue<string>();
+        Assert.AreEqual("work-token", slotToken);
+        Assert.AreEqual("uuid-work", shownUuid, "claude /status must still show the account the token authenticates as");
+    }
+
+    [TestMethod]
+    public async Task IdentityRepairWritesNothingWhenTheLoginCannotBeVerified()
+    {
+        WriteCredentials(Path.Combine(_claudeDirectory, ".credentials.json"), "unknown-token");
+        WriteCredentials(Path.Combine(_accountDirectory, ".credentials.json"), "work-token");
+        WriteClaudeJson(Path.Combine(_accountDirectory, ".claude.json"), "uuid-work", "work@example.com");
+        WriteClaudeJson(Path.Combine(_homeDirectory, ".claude.json"), "uuid-stale", "stale@example.com");
+        var target = SaveAccounts(targetUuid: "uuid-work");
+        var handler = new ScriptedHttpHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)));
+        var httpClient = new HttpClient(handler);
+        var service = new ClaudeAccountSwitchService(
+            _settingsService,
+            _logService,
+            new AnthropicAccountManagerService(_settingsService, _logService, httpClient, Path.Combine(_tempRoot, "accounts-root")),
+            new AnthropicOAuthTokenRefresher(httpClient, _logService),
+            _homeDirectory);
+
+        var repaired = await service.RepairIdentityCacheAsync(target, CancellationToken.None);
+
+        Assert.IsFalse(repaired);
+        var homeRoot = JsonNode.Parse(File.ReadAllText(Path.Combine(_homeDirectory, ".claude.json")))!.AsObject();
+        Assert.AreEqual("uuid-stale", homeRoot["oauthAccount"]?["accountUuid"]?.GetValue<string>(),
+            "an unverified login must not copy the saved account's identity into claude /status");
+    }
+
+    [TestMethod]
     public async Task SwitchWithoutTargetLoginFails()
     {
         var target = SaveAccounts(targetUuid: "uuid-work");
