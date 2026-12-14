@@ -12,7 +12,7 @@ Each Claude account gets a separate Fable card when Claude reports a Fable quota
 
 **[Download V1.22 for Windows (64-bit ZIP)](https://rtsoft.com/files/SethsAIUsageMonitor-win-x64.zip)** · Updated December 14, 2026
 
-Extract the ZIP to a folder you can write to. After [checking the signature](#safety-and-privacy), run `SethsAIUsageMonitor.exe`. Right-click its tray icon to open [Settings](docs/screenshot-settings.png).
+Extract the ZIP to a folder you can write to. After [checking the signature](#safety-and-privacy), run `SethsAIUsageMonitor.exe`. Right-click its tray icon to open [Settings](#accounts-and-usage).
 
 ## Switch Claude Code accounts
 
@@ -28,7 +28,11 @@ The yellow border appears only with two or more Claude accounts enabled. To hide
 
 ## Accounts and usage
 
-- In **Settings**, choose which providers appear, how often they refresh, the UI scale, and whether the overlay stays on top. Each provider refreshes independently. Open **Logs** from the tray to investigate errors.
+In **Settings**, choose which providers appear, set the refresh interval, adjust the UI scale, and decide whether the overlay stays on top.
+
+![Settings showing the refresh interval, UI scale, provider controls, and the option to highlight the active Claude account](docs/screenshot-settings.png)
+
+- Each provider refreshes independently. Open **Logs** from the tray to investigate errors.
 - Manage [Claude accounts](docs/screenshot-accounts.png) and [OpenAI accounts](docs/screenshot-openai-accounts.png) separately. Each has its own label and usage card. Adding OpenAI accounts leaves your usual Codex login alone.
 - For prepaid Claude usage credits, choose **Settings → Anthropic → Accounts → Connect usage credits** next to the account, sign in on Claude, then select **Connect**. The app verifies the account and organization before showing the balance. Use **Reconnect credits** if the session expires or **Disconnect credits** to remove it.
 - Yellow balances show purchased credits, separate from the remaining quota percentage. Claude subscription credits and ChatGPT credits appear on their account cards. **Anthropic API Credits** uses a separate Console login and card.
