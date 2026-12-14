@@ -1,5 +1,6 @@
 using System.Globalization;
 using AIUsageMonitor.Services;
+using AIUsageMonitor.Views;
 
 namespace AIUsageMonitor;
 
@@ -117,14 +118,21 @@ public partial class App : System.Windows.Application
             // The dispatcher handler below keeps the process alive, so without this a startup
             // failure would leave a tray-less instance holding the single-instance lock and
             // turning away every later launch (issue #2).
-            logService.Error("Startup", $"Startup failed: {exception}");
-            System.Windows.MessageBox.Show(
-                $"{AppMetadata.DisplayName} could not start.\n\n{exception.Message}\n\nDetails were written to {logService.LogPath}.",
-                AppMetadata.DisplayName,
-                System.Windows.MessageBoxButton.OK,
-                System.Windows.MessageBoxImage.Error);
-            Shutdown(1);
+            try
+            {
+                CreateStartupErrorWindow(exception, logService).ShowDialog();
+            }
+            finally
+            {
+                Shutdown(1);
+            }
         }
+    }
+
+    internal static StartupErrorWindow CreateStartupErrorWindow(Exception exception, AppLogService logService)
+    {
+        var logged = logService.Error("Startup", $"Startup failed: {exception}");
+        return new StartupErrorWindow(exception, logged ? logService.LogPath : null);
     }
 
     private void HandleSingleInstanceCommand(string command)

@@ -1,5 +1,9 @@
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
+using System.Windows;
+using System.Windows.Documents;
 using AIUsageMonitor.Models;
 using AIUsageMonitor.Services;
 
@@ -169,6 +173,76 @@ public sealed class AppSettingsServiceRecoveryTests
 
         Assert.AreEqual(AppSettings.DefaultUiScalePercent, _settings.Load().UiScalePercent);
         Assert.IsEmpty(CorruptFiles());
+    }
+
+    [STATestMethod]
+    public void FirstRunWithoutWriteAccessExplainsExtractionAndOmitsUnwrittenLog()
+    {
+        var folder = new DirectoryInfo(_root);
+        var original = folder.GetAccessControl();
+        var denied = folder.GetAccessControl();
+        using var user = WindowsIdentity.GetCurrent();
+        denied.AddAccessRule(new FileSystemAccessRule(user.User!, FileSystemRights.CreateFiles, AccessControlType.Deny));
+        try
+        {
+            folder.SetAccessControl(denied);
+            var error = Assert.ThrowsExactly<SettingsWriteAccessException>(() => _settings.Load());
+            var dialog = App.CreateStartupErrorWindow(error, _log);
+            try
+            {
+                Assert.AreEqual(Visibility.Visible, dialog.Instructions.Visibility);
+                StringAssert.Contains(dialog.ExtractHeading.Text, "write access");
+                var text = new TextRange(dialog.ExtractText.ContentStart, dialog.ExtractText.ContentEnd);
+                StringAssert.Contains(text.Text, "Extract All");
+                Assert.AreEqual("SethsAIUsageMonitor.exe", dialog.Executable.Text);
+                StringAssert.Contains(dialog.Explanation.Text, "same folder");
+                StringAssert.Contains(dialog.Explanation.Text, "Windows Registry");
+                Assert.AreEqual(Visibility.Collapsed, dialog.Details.Visibility);
+                dialog.DetailsToggle.IsChecked = true;
+                Assert.AreEqual(Visibility.Visible, dialog.Details.Visibility);
+                Assert.AreEqual(_settings.SettingsPath, dialog.SettingsPath.Text);
+                Assert.AreEqual(Visibility.Collapsed, dialog.LogInfo.Visibility);
+                Assert.IsFalse(File.Exists(_log.LogPath));
+                dialog.DetailsToggle.IsChecked = false;
+                Assert.AreEqual(Visibility.Collapsed, dialog.Details.Visibility);
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        }
+        finally
+        {
+            folder.SetAccessControl(original);
+        }
+    }
+
+    [STATestMethod]
+    public void UnrelatedStartupAccessErrorKeepsItsMessageAndPointsToWrittenLog()
+    {
+        var error = new UnauthorizedAccessException("Cannot access the tray icon.");
+        var dialog = App.CreateStartupErrorWindow(error, _log);
+        try
+        {
+            Assert.AreEqual(error.Message, dialog.Explanation.Text);
+            Assert.AreEqual(Visibility.Collapsed, dialog.Instructions.Visibility);
+            Assert.AreEqual(Visibility.Collapsed, dialog.SettingsInfo.Visibility);
+            Assert.AreEqual(Visibility.Visible, dialog.LogInfo.Visibility);
+            Assert.AreEqual(_log.LogPath, dialog.LogPath.Text);
+            StringAssert.Contains(File.ReadAllText(_log.LogPath), error.Message);
+        }
+        finally
+        {
+            dialog.Close();
+        }
+    }
+
+    [TestMethod]
+    public void LockedLogFileIsNotReportedAsWritten()
+    {
+        using var locked = new FileStream(_log.LogPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        Assert.IsFalse(_log.Error("Startup", "Could not start."));
+        Assert.AreEqual(1, _log.RecentErrorCount);
     }
 
     [TestMethod]

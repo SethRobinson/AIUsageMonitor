@@ -5,6 +5,12 @@ using AIUsageMonitor.Models;
 
 namespace AIUsageMonitor.Services;
 
+internal sealed class SettingsWriteAccessException(string settingsPath, UnauthorizedAccessException innerException)
+    : UnauthorizedAccessException($"Write access denied for {settingsPath}.", innerException)
+{
+    public string SettingsPath { get; } = settingsPath;
+}
+
 public sealed class AppSettingsService
 {
     private const string FileName = "monitor.settings.json";
@@ -202,6 +208,10 @@ public sealed class AppSettingsService
             }
 
             File.Move(temporary, path, overwrite: true);
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            throw new SettingsWriteAccessException(path, exception);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }

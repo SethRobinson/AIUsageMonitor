@@ -35,7 +35,8 @@ public sealed class AppLogService
 
     public void Warning(string source, string message) => Add("Warning", source, message);
 
-    public void Error(string source, string message) => Add("Error", source, message);
+    // An error can appear in memory even when the log file isn't writable.
+    public bool Error(string source, string message) => Add("Error", source, message);
 
     public void Clear()
     {
@@ -62,7 +63,7 @@ public sealed class AppLogService
         }
     }
 
-    private void Add(string level, string source, string message)
+    private bool Add(string level, string source, string message)
     {
         var entry = new AppLogEntry
         {
@@ -79,13 +80,16 @@ public sealed class AppLogService
             lock (_fileLock)
             {
                 File.AppendAllText(LogPath, JsonSerializer.Serialize(entry, SerializerOptions) + Environment.NewLine);
+                return true;
             }
         }
         catch (IOException)
         {
+            return false;
         }
         catch (UnauthorizedAccessException)
         {
+            return false;
         }
     }
 
