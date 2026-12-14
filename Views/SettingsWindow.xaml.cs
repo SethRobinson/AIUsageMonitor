@@ -35,6 +35,7 @@ public partial class SettingsWindow : Window
         UpdateAnthropicAccountsSummary();
         UpdateOpenAiAccountsSummary();
         ClaudeStatusExporterCheckBox.IsChecked = Settings.ClaudeStatusExporterEnabled;
+        HighlightActiveClaudeAccountCheckBox.IsChecked = Settings.HighlightActiveClaudeAccount;
         AutoRunAtLoginCheckBox.IsChecked = Settings.AutoRunAtLoginEnabled || Services.AutoRunService.IsEnabled();
         DiagnosticLoggingCheckBox.IsChecked = Settings.DiagnosticLoggingEnabled;
         AlwaysOnTopCheckBox.IsChecked = Settings.AlwaysOnTop;
@@ -274,6 +275,7 @@ public partial class SettingsWindow : Window
         Settings.SetProviderEnabled(KnownProviders.Gemini, GeminiProviderEnabledCheckBox.IsChecked == true);
         Settings.SetProviderEnabled(KnownProviders.Cursor, CursorProviderEnabledCheckBox.IsChecked == true);
         Settings.ClaudeStatusExporterEnabled = ClaudeStatusExporterCheckBox.IsChecked == true;
+        Settings.HighlightActiveClaudeAccount = HighlightActiveClaudeAccountCheckBox.IsChecked == true;
         Settings.AutoRunAtLoginEnabled = AutoRunAtLoginCheckBox.IsChecked == true;
         Settings.DiagnosticLoggingEnabled = DiagnosticLoggingCheckBox.IsChecked == true;
         Settings.AlwaysOnTop = AlwaysOnTopCheckBox.IsChecked == true;

@@ -12,6 +12,7 @@ public sealed class UsageOverlayViewModel : INotifyPropertyChanged
     private string _autoRefreshText = "Auto refresh every 20 minutes";
     private string _logSummaryText = "No recent errors";
     private string _activeClaudeCliKey = string.Empty;
+    private bool _highlightActiveClaudeAccount = true;
     private string _errorMessage = string.Empty;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -60,9 +61,10 @@ public sealed class UsageOverlayViewModel : INotifyPropertyChanged
 
         foreach (var provider in snapshot.Providers.SelectMany(ExpandDisplayProviders))
         {
-            Providers.Add(CreateCard(provider));
+            Providers.Add(new ProviderUsageCard(provider));
         }
 
+        UpdateClaudeAccountMarkers();
         OnPropertyChanged(nameof(HasProviders));
         var generatedAt = snapshot.GeneratedAt == default ? DateTimeOffset.Now : snapshot.GeneratedAt;
         GeneratedAtText = $"Updated {generatedAt.ToLocalTime():MMM d, yyyy h:mm tt}";
@@ -72,7 +74,7 @@ public sealed class UsageOverlayViewModel : INotifyPropertyChanged
     public void ApplyProvider(ProviderUsage provider)
     {
         var cards = ExpandDisplayProviders(provider)
-            .Select(CreateCard)
+            .Select(usage => new ProviderUsageCard(usage))
             .ToList();
         var existingIndex = FindFirstSourceProviderIndex(provider.Name);
 
@@ -94,6 +96,7 @@ public sealed class UsageOverlayViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(HasProviders));
         }
 
+        UpdateClaudeAccountMarkers();
         ErrorMessage = string.Empty;
     }
 
@@ -107,17 +110,31 @@ public sealed class UsageOverlayViewModel : INotifyPropertyChanged
         }
 
         _activeClaudeCliKey = activeDisplayKey;
-        foreach (var card in Providers)
+        UpdateClaudeAccountMarkers();
+    }
+
+    public void SetHighlightActiveClaudeAccount(bool enabled)
+    {
+        if (_highlightActiveClaudeAccount != enabled)
         {
-            card.SetActiveClaudeCliKey(_activeClaudeCliKey);
+            _highlightActiveClaudeAccount = enabled;
+            UpdateClaudeAccountMarkers();
         }
     }
 
-    private ProviderUsageCard CreateCard(ProviderUsage provider)
+    private void UpdateClaudeAccountMarkers()
     {
-        var card = new ProviderUsageCard(provider);
-        card.SetActiveClaudeCliKey(_activeClaudeCliKey);
-        return card;
+        // Count monitored logins, not cards. Grouped models share their account's source key.
+        var highlight = _highlightActiveClaudeAccount && Providers
+            .Where(card => card.IsClaudeAccountCard)
+            .Select(card => card.SourceProviderName)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Skip(1).Any();
+
+        foreach (var card in Providers)
+        {
+            card.SetActiveClaudeCliKey(_activeClaudeCliKey, highlight);
+        }
     }
 
     public void SetSnapshotMetadata(DateTimeOffset generatedAt)
@@ -141,7 +158,7 @@ public sealed class UsageOverlayViewModel : INotifyPropertyChanged
             Providers.Clear();
             foreach (var name in names)
             {
-                var card = CreateCard(new ProviderUsage
+                var card = new ProviderUsageCard(new ProviderUsage
                 {
                     Name = name,
                     Source = "Live/local collectors",
@@ -152,6 +169,7 @@ public sealed class UsageOverlayViewModel : INotifyPropertyChanged
                 Providers.Add(card);
             }
 
+            UpdateClaudeAccountMarkers();
             OnPropertyChanged(nameof(HasProviders));
             return;
         }

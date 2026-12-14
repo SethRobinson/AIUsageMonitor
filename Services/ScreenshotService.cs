@@ -1,17 +1,20 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using AIUsageMonitor.Models;
 using AIUsageMonitor.ViewModels;
 using AIUsageMonitor.Views;
+using WpfMenuItem = System.Windows.Controls.MenuItem;
 
 namespace AIUsageMonitor.Services;
 
 internal static class ScreenshotService
 {
-    public static void SaveOverlayScreenshot(string outputPath, double? requestedWidth = null, double? requestedHeight = null)
+    public static void SaveOverlayScreenshot(string outputPath, double? requestedWidth = null,
+        double? requestedHeight = null, bool showClaudeMenu = false)
     {
         var fullPath = Path.GetFullPath(outputPath);
         var outputDirectory = Path.GetDirectoryName(fullPath);
@@ -22,11 +25,24 @@ internal static class ScreenshotService
 
         var viewModel = new UsageOverlayViewModel();
         var snapshot = RebaseSnapshot(new UsageDataService().Load(), DateTimeOffset.Now);
+        static bool IsClaudeAccount(ProviderUsage provider) =>
+            provider.Name.StartsWith(KnownProviders.Anthropic + " - ", StringComparison.Ordinal);
+
+        if (showClaudeMenu)
+        {
+            // Keep the account titles visible above the menu, with one card per demo login.
+            snapshot.Providers.RemoveAll(provider => !IsClaudeAccount(provider));
+            foreach (var provider in snapshot.Providers)
+            {
+                provider.Windows.RemoveAll(row => !string.IsNullOrEmpty(row.DisplayGroupName));
+            }
+        }
+
         viewModel.ApplySnapshot(snapshot);
         ApplyCheckingState(viewModel, snapshot);
         // Show the "Claude Code active" marker on the first fake Claude account.
-        viewModel.SetActiveClaudeCliKey(snapshot.Providers
-            .FirstOrDefault(provider => provider.Name.StartsWith(KnownProviders.Anthropic + " - ", StringComparison.Ordinal))?.Name ?? string.Empty);
+        var activeKey = snapshot.Providers.FirstOrDefault(IsClaudeAccount)?.Name ?? string.Empty;
+        viewModel.SetActiveClaudeCliKey(activeKey);
 
         var window = new UsageOverlayWindow
         {
@@ -59,6 +75,12 @@ internal static class ScreenshotService
             var height = Math.Max(1, (int)Math.Ceiling(window.ActualHeight));
             var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(window);
+            if (showClaudeMenu)
+            {
+                window.ClaudeCliAccountsProvider = () => snapshot.Providers
+                    .Select(p => new ClaudeCliMenuEntry(p.Name, p.AccountLabel, p.Name == activeKey)).ToArray();
+                RenderClaudeMenu(window, bitmap);
+            }
 
             SaveBitmap(bitmap, fullPath, outputDirectory);
         }
@@ -66,6 +88,28 @@ internal static class ScreenshotService
         {
             window.Close();
         }
+    }
+
+    private static void RenderClaudeMenu(UsageOverlayWindow window, RenderTargetBitmap bitmap)
+    {
+        // WPF popups are separate visuals. Lay out the real menus offscreen using the fake accounts.
+        var menu = window.WindowRoot.ContextMenu;
+        var accounts = window.ClaudeCliAccountMenu;
+        accounts.RaiseEvent(new RoutedEventArgs(WpfMenuItem.SubmenuOpenedEvent));
+        var available = new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity);
+        menu.Measure(available);
+        var popup = (Popup)accounts.Template.FindName("PART_Popup", accounts);
+        var submenu = popup.Child;
+        submenu.Measure(available);
+
+        var x = Math.Round((bitmap.Width - menu.DesiredSize.Width - submenu.DesiredSize.Width) / 2);
+        var y = Math.Round(bitmap.Height - menu.DesiredSize.Height - 110);
+        menu.Arrange(new Rect(new System.Windows.Point(x, y), menu.DesiredSize));
+        var row = accounts.TranslatePoint(new System.Windows.Point(), menu);
+        var origin = new System.Windows.Point(x + menu.RenderSize.Width - 3, y + Math.Round(row.Y) - 1);
+        submenu.Arrange(new Rect(origin, submenu.DesiredSize));
+        bitmap.Render(menu);
+        bitmap.Render(submenu);
     }
 
     public static void SaveSettingsScreenshot(string outputPath, double? requestedWidth = null, double? requestedHeight = null)
@@ -157,15 +201,15 @@ internal static class ScreenshotService
         });
         settings.ProviderAccounts.Add(new ProviderAccount
         {
-            Id = "anthropic-personal-demo",
+            Id = "anthropic-seth-demo",
             ProviderName = KnownProviders.Anthropic,
-            Label = "Personal",
-            ConfigDir = @"C:\demo\accounts\anthropic\personal",
-            AccountUuid = "demo-uuid-personal",
-            Email = "personal@example.com",
+            Label = "Seth",
+            ConfigDir = @"C:\demo\accounts\anthropic\seth",
+            AccountUuid = "demo-uuid-seth",
+            Email = "seth@example.com",
             ClaudeBilling = new ClaudeBillingConnection
             {
-                Id = "11111111111111111111111111111111", AccountUuid = "demo-uuid-personal",
+                Id = "11111111111111111111111111111111", AccountUuid = "demo-uuid-seth",
                 State = ClaudeBillingConnectionState.Connected, Message = "Connected: $113.85 credits"
             }
         });

@@ -81,6 +81,20 @@ public sealed class ProviderAccountSettingsTests
     }
 
     [TestMethod]
+    public void ClaudeHighlightDefaultsOnAndCanBeSavedOff()
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>("{}", JsonOptions)!;
+        settings.Normalize();
+        Assert.IsTrue(settings.HighlightActiveClaudeAccount);
+
+        settings.HighlightActiveClaudeAccount = false;
+        var json = JsonSerializer.Serialize(settings.Clone());
+        var reloaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions)!;
+        reloaded.Normalize();
+        Assert.IsFalse(reloaded.HighlightActiveClaudeAccount);
+    }
+
+    [TestMethod]
     public void ProviderAccountsRoundTripThroughJson()
     {
         var settings = new AppSettings();

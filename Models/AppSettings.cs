@@ -45,6 +45,8 @@ public sealed class AppSettings
 
     public bool ClaudeStatusExporterEnabled { get; set; } = true;
 
+    public bool HighlightActiveClaudeAccount { get; set; } = true;
+
     public bool AutoRunAtLoginEnabled { get; set; }
 
     public bool DiagnosticLoggingEnabled { get; set; }
@@ -73,6 +75,7 @@ public sealed class AppSettings
             AnthropicApiCreditsOrganizationName = AnthropicApiCreditsOrganizationName,
             AnthropicApiCreditsLastBalance = AnthropicApiCreditsLastBalance?.Clone(),
             ClaudeStatusExporterEnabled = ClaudeStatusExporterEnabled,
+            HighlightActiveClaudeAccount = HighlightActiveClaudeAccount,
             AutoRunAtLoginEnabled = AutoRunAtLoginEnabled,
             DiagnosticLoggingEnabled = DiagnosticLoggingEnabled,
             AlwaysOnTop = AlwaysOnTop,

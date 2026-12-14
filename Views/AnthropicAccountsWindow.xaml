@@ -33,7 +33,7 @@
                            TextWrapping="Wrap"
                            Foreground="#8B93A1"
                            FontSize="12"
-                           Text="Each account gets its own card in the overlay. Adding an account opens a terminal where you log in with the official claude CLI into a separate config folder; adding an account never changes which account the CLI itself uses. Only 'Switch CLI to this' does that, and the login you switch away from is kept as its own entry so you can switch back." />
+                           Text="Use 'Add account' to sign in through the Claude CLI in a separate terminal. Your current login stays active until you switch. To switch, choose 'Switch CLI to this' below, double-click a saved account's card title, or use 'Claude CLI account' in the overlay or tray menu." />
                 <TextBlock x:Name="ActiveAccountTextBlock"
                            Margin="0,10,0,0"
                            TextWrapping="Wrap"

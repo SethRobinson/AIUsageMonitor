@@ -132,6 +132,12 @@
                                                           Content="Install Claude Code status exporter automatically"
                                                           Foreground="#D6DAE1"
                                                           FontSize="12" />
+                                                <CheckBox x:Name="HighlightActiveClaudeAccountCheckBox"
+                                                          Margin="24,10,0,0"
+                                                          Content="Highlight the active Claude account"
+                                                          ToolTip="Show a yellow border when monitoring two or more Claude accounts."
+                                                          Foreground="#D6DAE1"
+                                                          FontSize="12" />
                                                 <TextBlock x:Name="AnthropicAccountsSummaryTextBlock"
                                                            Margin="24,8,0,0"
                                                            Foreground="#A8AFBA"

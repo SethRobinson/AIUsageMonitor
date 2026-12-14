@@ -246,6 +246,55 @@ public sealed class MultiAccountAggregationTests
     }
 
     [TestMethod]
+    [DataRow("Anthropic")]
+    [DataRow("Anthropic - Work")]
+    public void SingleClaudeLoginHasNoBorderEvenWithGroupedCardsAndApiCredits(string key)
+    {
+        var viewModel = new UsageOverlayViewModel();
+        var login = BuildUsage(key, 25);
+        login.Windows.Add(new UsageWindow { Title = "Fable", DisplayGroupName = "Fable", Limit = 100, Used = 10 });
+        viewModel.SetActiveClaudeCliKey(key);
+        viewModel.ApplySnapshot(new UsageSnapshot
+        {
+            Providers = [login, BuildUsage(KnownProviders.AnthropicApiCredits, 10), BuildUsage(KnownProviders.OpenAI, 20)]
+        });
+
+        Assert.AreEqual(2, viewModel.Providers.Count(card => card.IsActiveCliAccount));
+        Assert.IsFalse(viewModel.Providers.Any(card => card.ShowActiveCliBorder));
+    }
+
+    [TestMethod]
+    public void ClaudeBorderRespondsToPreferencesAndAccountChangesWithoutLosingActiveIdentity()
+    {
+        const string work = "Anthropic - Work";
+        const string personal = "Anthropic - Personal";
+        var viewModel = new UsageOverlayViewModel();
+        viewModel.ApplyProvider(BuildUsage(work, 10));
+        viewModel.SetActiveClaudeCliKey(work);
+        var workCard = viewModel.Providers.Single();
+        Assert.IsFalse(workCard.ShowActiveCliBorder);
+
+        viewModel.ApplyProvider(BuildUsage(personal, 20));
+        Assert.IsTrue(workCard.ShowActiveCliBorder, "The existing card should update when a second account appears.");
+        viewModel.SetHighlightActiveClaudeAccount(false);
+        Assert.IsFalse(workCard.ShowActiveCliBorder);
+        Assert.IsTrue(workCard.IsActiveCliAccount);
+
+        viewModel.SetActiveClaudeCliKey(personal);
+        viewModel.ApplyProvider(BuildUsage(personal, 30));
+        Assert.IsFalse(viewModel.Providers.Any(card => card.ShowActiveCliBorder));
+        viewModel.SetHighlightActiveClaudeAccount(true);
+        Assert.AreEqual(personal, viewModel.Providers.Single(card => card.ShowActiveCliBorder).SourceProviderName);
+
+        viewModel.SetChecking([personal]);
+        Assert.IsFalse(viewModel.Providers.Single().ShowActiveCliBorder);
+        viewModel.SetChecking([work, personal]);
+        Assert.AreEqual(personal, viewModel.Providers.Single(card => card.ShowActiveCliBorder).SourceProviderName);
+        viewModel.SetActiveClaudeCliKey(string.Empty);
+        Assert.IsFalse(viewModel.Providers.Any(card => card.ShowActiveCliBorder));
+    }
+
+    [TestMethod]
     public void ActiveClaudeCliMarkFollowsTheAccountAcrossItsGroupedCards()
     {
         var viewModel = new UsageOverlayViewModel();
@@ -266,12 +315,14 @@ public sealed class MultiAccountAggregationTests
         var personalCards = viewModel.Providers.Where(card => card.SourceProviderName == "Anthropic - Personal").ToList();
         Assert.IsTrue(personalCards.Count >= 2, "the grouped model card must exist for this check");
         Assert.IsTrue(personalCards.All(card => card.IsActiveCliAccount));
+        Assert.IsTrue(personalCards.All(card => card.ShowActiveCliBorder));
         Assert.IsFalse(viewModel.Providers.Single(card => card.SourceProviderName == "Anthropic - Work").IsActiveCliAccount);
 
         // A switch moves the mark; cards rebuilt by the next refresh keep it.
         viewModel.SetActiveClaudeCliKey("Anthropic - Work");
         viewModel.ApplyProvider(BuildUsage("Anthropic - Work", 30));
         Assert.IsTrue(viewModel.Providers.Single(card => card.SourceProviderName == "Anthropic - Work").IsActiveCliAccount);
+        Assert.AreEqual("Anthropic - Work", viewModel.Providers.Single(card => card.ShowActiveCliBorder).SourceProviderName);
         Assert.IsTrue(viewModel.Providers.Where(card => card.SourceProviderName == "Anthropic - Personal").All(card => !card.IsActiveCliAccount));
     }
 

@@ -187,8 +187,7 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="8" />
             <Style.Triggers>
-                <!-- The account the claude CLI / Claude Code is logged into gets a frame in its accent colour. -->
-                <DataTrigger Binding="{Binding IsActiveCliAccount}" Value="True">
+                <DataTrigger Binding="{Binding ShowActiveCliBorder}" Value="True">
                     <Setter Property="BorderBrush" Value="{Binding AccentBrush}" />
                 </DataTrigger>
                 <!-- The hover popup only adds information when the card is too small to show it all. -->
@@ -390,7 +389,8 @@
                           Click="RefreshMenuItemOnClick" />
                 <MenuItem Header="Settings"
                           Click="SettingsMenuItemOnClick" />
-                <MenuItem Header="Claude CLI account"
+                <MenuItem x:Name="ClaudeCliAccountMenu"
+                          Header="Claude CLI account"
                           SubmenuOpened="ClaudeCliMenuOnSubmenuOpened">
                     <MenuItem Header="Loading..."
                               IsEnabled="False" />

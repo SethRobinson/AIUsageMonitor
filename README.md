@@ -1,33 +1,41 @@
 # Seth's AI Usage Monitor
 
-The overlay changes content density as you resize it instead of simply shrinking the same layout.
+Check how much usage you have left on Claude, OpenAI/Codex, Antigravity, Gemini, and Cursor from the Windows system tray. Drag an edge or corner to switch between [detailed cards](docs/screenshot-full.png), a [compact grid](docs/screenshot-compact.png), a [horizontal strip](docs/screenshot-mini-strip.png), and a vertical stack.
 
-![Full detail overlay](docs/screenshot-full.png)
+**[Download for Windows](#download)** · [Safety and privacy](#safety-and-privacy) · [Switch Claude Code accounts](#switch-claude-code-accounts) · [What's new](#whats-new)
 
-![Compact summary overlay](docs/screenshot-compact.png)
+![The overlay resizes from full view to a compact grid, a horizontal strip, and a vertical stack. Corp and Seth each have separate Anthropic and Fable cards.](docs/resize.gif)
 
-![Tiny strip overlay](docs/screenshot-mini-strip.png)
+Each Claude account gets a separate Fable card when Claude reports a Fable quota. In this demo, **Anthropic - Corp** has 32% left and **Fable - Corp** has 0% left. Both cards have a yellow border because Corp is active in Claude Code.
 
-Settings let you pick the refresh interval, UI scale, which providers appear, whether the overlay stays always-on-top, and more:
+## Download
 
-![Settings dialog](docs/screenshot-settings.png)
+**[Download V1.22 for Windows (64-bit ZIP)](https://rtsoft.com/files/SethsAIUsageMonitor-win-x64.zip)** · Updated December 14, 2026
 
-Monitor multiple Claude accounts side by side, each with its own overlay card, and switch which account the claude CLI uses with one click:
+Extract the ZIP to a folder you can write to. After [checking the signature](#safety-and-privacy), run `SethsAIUsageMonitor.exe`. Right-click its tray icon to open [Settings](docs/screenshot-settings.png).
 
-![Claude accounts dialog](docs/screenshot-accounts.png)
+## Switch Claude Code accounts
 
-Save multiple OpenAI accounts and monitor them independently of the login currently used by Codex:
+Click **Switch Claude CLI account** at the bottom of the full overlay, then **Add account** to save a login. Adding a login leaves the current one active.
 
-![OpenAI accounts dialog](docs/screenshot-openai-accounts.png)
+To switch from **Seth** to **Work**, double-click the **Anthropic - Work** card title or right-click the overlay or tray icon and choose **Claude CLI account → Work**.
 
-# Download #
+![Overlay menu with Seth checked and Work available under Claude CLI account](docs/screenshot-claude-menu.png)
 
-Current version: V1.21, latest updated November 1, 2026.
+New Claude Code sessions use **Work** right away. Restart open sessions to use the new login. The monitor keeps checking all enabled accounts, and Claude Desktop keeps its own login.
 
-**[Download for Windows - Code signed by me, Seth A. Robinson](https://rtsoft.com/files/SethsAIUsageMonitor-win-x64.zip)**
+The yellow border appears only with two or more Claude accounts enabled. To hide it, uncheck **Settings → Anthropic → Highlight the active Claude account**. The menu check mark and **Claude Code active** label in full view still show which login you're using.
 
-# What's new #
+## Accounts and usage
 
+- In **Settings**, choose which providers appear, how often they refresh, the UI scale, and whether the overlay stays on top. Each provider refreshes independently. Open **Logs** from the tray to investigate errors.
+- Manage [Claude accounts](docs/screenshot-accounts.png) and [OpenAI accounts](docs/screenshot-openai-accounts.png) separately. Each has its own label and usage card. Adding OpenAI accounts leaves your usual Codex login alone.
+- For prepaid Claude usage credits, choose **Settings → Anthropic → Accounts → Connect usage credits** next to the account, sign in on Claude, then select **Connect**. The app verifies the account and organization before showing the balance. Use **Reconnect credits** if the session expires or **Disconnect credits** to remove it.
+- Yellow balances show purchased credits, separate from the remaining quota percentage. Claude subscription credits and ChatGPT credits appear on their account cards. **Anthropic API Credits** uses a separate Console login and card.
+
+## What's new
+
+- **V1.22** — Thanks to [Martin Samlenski](https://github.com/MartinSamlenski) for the [Claude Code account indicator and switching shortcuts](https://github.com/SethRobinson/AIUsageMonitor/pull/6)! The yellow border appears only with multiple enabled Claude accounts, and you can turn it off in Settings.
 - **V1.21:** Settings are now saved with an atomic write (written to a temp file, flushed to disk, then renamed into place), so a power outage mid-save can't leave you with a broken settings file. If one is ever unreadable anyway, the app sets it aside and starts fresh instead of getting silently stuck with no tray icon.
 - **V1.20:** Claude usage credits show up on your account's card (connect them from the Claude Accounts dialog). Also fixed some multi-account mixups.
 - **V1.19:** Purchased ChatGPT credits show up on OpenAI cards.
@@ -36,37 +44,29 @@ Current version: V1.21, latest updated November 1, 2026.
 - **V1.16:** Better layouts at all window sizes.
 - **V1.15:** Resize the window from any edge, plus a new stacked layout for tall, narrow windows.
 
-# Info #
+## Building from source
 
-Windows tray app for checking remaining AI subscription usage across Anthropic, OpenAI/Codex, Antigravity, Gemini, and Cursor.
+On Windows with the .NET 10 SDK, run `dotnet build` and then `dotnet run --project AIUsageMonitor.csproj`. I use `package-release.bat` with my signing setup to create the standalone Windows x64 ZIP.
 
-Warning: refreshing stale Anthropic data or automatic OpenAI data may run a tiny CLI probe, which can consume a small amount of your plan usage. Saved OpenAI accounts read quota directly through Codex account requests without sending a model prompt.
+For implementation details and tests, see [OpenAI accounts](docs/openai-accounts.md) and [Claude usage credits](docs/claude-usage-credits.md). Claude billing uses an undocumented website endpoint. Website changes or browser challenges can temporarily interrupt balance checks while quota monitoring continues.
 
-This is app was stupid easy to make, so you have a need for it, you undoubtely can just have AI make your own.  Even so, I like to put things like this on Github though to stay organized and have reliable source backups.
+## Safety and privacy
 
-- Always-on-top overlay with percentage remaining, reset times, plan names, and per-provider last checked status.
-- Supports Anthropic, OpenAI/Codex, Antigravity, Gemini, and Cursor local usage checks.
-- Multiple accounts for OpenAI and Anthropic (Claude), each with its own label and usage card. Add and manage accounts in Settings.
-- Claude usage credits: use **Settings > Anthropic > Accounts > Connect usage credits** beside each account, sign into that account on Claude, and select **Connect**. The app verifies the account and organization, then adds its prepaid balance in yellow to its existing card, including the mini strip. Use **Reconnect credits** when the session expires or **Disconnect credits** to remove it. The additional website login is needed when Claude Code's usage response does not expose the balance.
-- The separate Anthropic API Credits card also uses a yellow balance and keeps an **Anthropic API** label on the mini strip. Console/API credits and Claude subscription usage credits remain separate balances.
-- Purchased ChatGPT usage credits show as a "Credits" balance row on the OpenAI card (for saved accounts and the automatic Codex card) so you can see what is left once the plan windows hit 0%.
-- Small grouped cards keep their account labels, such as `Fable - Seth - 35%`.
-- Tray controls for show/hide, refresh now, settings, logs, and exit.
-- Layout adjusts as you drag the size to fit more or less info, UI scale slider in its Settings
-- Provider errors go to copyable logs and use backoff to avoid hammering services.
-- Build from VS Code with `dotnet build`; run with `dotnet run --project AIUsageMonitor.csproj`.
-- Build a standalone Windows x64 zip with `package-release.bat`.
+I sign the Windows executable as **Seth A. Robinson**. To check it, right-click the extracted `.exe`, open **Properties → Digital Signatures**, select my name and click **Details**. If the signature is missing or invalid, don't run it. You can also [build it from source](#building-from-source).
 
-Requires Windows and the .NET 10 SDK for development.
-
-Developer details and fake-test coverage: [OpenAI account architecture](docs/openai-accounts.md).
-
-Claude billing authentication, account isolation, and refresh behavior: [Claude usage credits](docs/claude-usage-credits.md). This uses an undocumented website endpoint; website changes or browser challenges can temporarily prevent balance collection while quota monitoring continues.
+- **I don't collect telemetry.** The monitor reads local data and contacts your AI providers directly to check usage and refresh logins. It doesn't send credentials or usage data to my servers.
+- **Keep saved logins private.** The monitor can use existing CLI logins and save additional accounts on your PC. Don't share account folders or `monitor.settings.json`, which can contain a Cursor Teams API key. Check logs for personal details before posting them.
+- **The monitor can change Claude Code's configuration.** By default it installs a local status-line script if you don't already have a custom one. You can turn off automatic installation under **Settings → Anthropic**. Switching accounts backs up the current credentials and updates Claude Code's login and cached identity.
+- **Some refreshes use a little quota.** Refreshing stale Claude data or checking the automatic Codex login can run a small CLI prompt. Saved OpenAI accounts check quota without sending a prompt.
 
 ## AI Disclosure
+
+This app was stupid easy to make. You could probably have AI make your own version too. I put mine on GitHub to stay organized and keep a backup.
 
 This project was developed with significant assistance from AI tools.  I mean, you can still blame me (Seth) for bugs, but I just wanted to mention it.
 
 ## Credits
 
 Created by Seth A. Robinson - [Homepage](https://www.rtsoft.com/) | [Blog](https://www.codedojo.com/) | [Twitter](https://twitter.com/rtsoft) | [Bluesky](https://bsky.app/profile/rtsoft.com) | [Mastodon](https://mastodon.gamedev.place/@rtsoft)
+
+[Martin Samlenski](https://github.com/MartinSamlenski) added the active Claude Code account indicator and switching shortcuts in [PR #6](https://github.com/SethRobinson/AIUsageMonitor/pull/6).

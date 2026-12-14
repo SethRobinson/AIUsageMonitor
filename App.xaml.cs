@@ -77,7 +77,8 @@ public partial class App : System.Windows.Application
         {
             try
             {
-                ScreenshotService.SaveOverlayScreenshot(screenshotPath, screenshotWidth, screenshotHeight);
+                ScreenshotService.SaveOverlayScreenshot(screenshotPath, screenshotWidth, screenshotHeight,
+                    showClaudeMenu: e.Args.Contains("--show-claude-menu", StringComparer.OrdinalIgnoreCase));
                 Shutdown();
             }
             catch (Exception exception)

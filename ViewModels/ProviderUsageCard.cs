@@ -9,6 +9,7 @@ public sealed class ProviderUsageCard : INotifyPropertyChanged
 {
     private bool _isChecking;
     private bool _isActiveCliAccount;
+    private bool _showActiveCliBorder;
     private string _checkedText = string.Empty;
     private readonly string _summaryText;
     private readonly string _compactSummaryText;
@@ -157,10 +158,17 @@ public sealed class ProviderUsageCard : INotifyPropertyChanged
         private set => SetField(ref _isActiveCliAccount, value);
     }
 
-    public void SetActiveClaudeCliKey(string activeDisplayKey)
+    public bool ShowActiveCliBorder
+    {
+        get => _showActiveCliBorder;
+        private set => SetField(ref _showActiveCliBorder, value);
+    }
+
+    public void SetActiveClaudeCliKey(string activeDisplayKey, bool highlight)
     {
         IsActiveCliAccount = !string.IsNullOrWhiteSpace(activeDisplayKey) &&
             string.Equals(SourceProviderName, activeDisplayKey, StringComparison.OrdinalIgnoreCase);
+        ShowActiveCliBorder = IsActiveCliAccount && highlight;
     }
 
     public void SetChecking(bool isChecking)

@@ -76,6 +76,7 @@ public sealed class TrayIconService : IDisposable
         _windowPlacementSaveTimer.Tick += WindowPlacementSaveTimerOnTick;
         ConfigureRefreshTimer();
         _viewModel.SetAutoRefreshInterval(_settings.UpdateIntervalMinutes);
+        _viewModel.SetHighlightActiveClaudeAccount(_settings.HighlightActiveClaudeAccount);
         UpdateLogSummary();
         _ = RefreshUsageAsync(force: false);
     }
@@ -532,6 +533,7 @@ public sealed class TrayIconService : IDisposable
         }
 
         _settings = settingsWindow.Settings;
+        _viewModel.SetHighlightActiveClaudeAccount(_settings.HighlightActiveClaudeAccount);
         _overlayWindow?.ApplyUiScalePercent(_settings.UiScalePercent);
         _overlayWindow?.ApplyAlwaysOnTop(_settings.AlwaysOnTop);
         if (_overlayWindow is not null)
