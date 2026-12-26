@@ -120,6 +120,31 @@ public sealed partial class ClaudeStatusFileUsageCollector : IForceRefreshUsageC
                 credentialsPath);
         }
 
+        // The active login belongs to Claude Code. Let it renew before consulting a
+        // possibly hours-old cache or sending a known expired token to the usage API.
+        var statusNotes = new List<string>();
+        var cliSlot = _allowCliRefresh && _tokenRefresher is null && string.IsNullOrWhiteSpace(_claudeConfigDirectory);
+        var recovering = cliSlot && account.IsExpired(Clock.GetUtcNow());
+        var expired = false;
+        if (recovering)
+        {
+            var recovery = await RunSlotCommandAsync(home, credentialsPath, account, recovery: true, cancellationToken);
+            if (recovery.Account is null)
+            {
+                return LoginChanged(credentialsPath);
+            }
+
+            account = recovery.Account;
+            expired = account.IsExpired(Clock.GetUtcNow());
+            AddStatusNote(statusNotes, recovery.Note);
+            if (!expired)
+            {
+                // A pause for the old token must not prevent the first check with its replacement.
+                _nextOAuthUsageAt = DateTimeOffset.MinValue;
+                _oauthUsagePauseMessage = string.Empty;
+            }
+        }
+
         var cachedPlanName = TryReadCachedPlanName(profileCachePath);
         var planName = ResolvePlanName(account, cachedPlanName);
         var cachedOAuthUsage = TryReadCachedOAuthUsage(oauthUsageCachePath, planName);
@@ -131,7 +156,7 @@ public sealed partial class ClaudeStatusFileUsageCollector : IForceRefreshUsageC
             Path.Combine(claudeDirectory, "usage-status.md")
         };
 
-        if (forceRefresh &&
+        if (forceRefresh && !expired &&
             RememberLivePlanName(
                 await TryCollectOAuthProfilePlanNameAsync(claudeDirectory, account, cancellationToken),
                 profileCachePath,
@@ -150,13 +175,12 @@ public sealed partial class ClaudeStatusFileUsageCollector : IForceRefreshUsageC
             !forceRefresh &&
             ShouldCollectSupplementalOAuth(localUsage.FreshUsage, cachedOAuthUsage);
 
-        if (localUsage.FreshUsage is not null && !forceRefresh && !shouldCollectSupplementalUsage)
+        if (localUsage.FreshUsage is not null && !forceRefresh && !recovering && !shouldCollectSupplementalUsage)
         {
             return MergeCachedSupplementalUsage(localUsage.FreshUsage, cachedOAuthUsage);
         }
 
-        var statusNotes = new List<string>();
-        var now = DateTimeOffset.Now;
+        var now = Clock.GetLocalNow();
         var oauthPaused = !forceRefresh && _nextOAuthUsageAt > now;
         var oauthUsage = OAuthUsageReadResult.None;
 
@@ -164,9 +188,14 @@ public sealed partial class ClaudeStatusFileUsageCollector : IForceRefreshUsageC
         {
             AddStatusNote(statusNotes, $"{_oauthUsagePauseMessage} Next live usage retry after {_nextOAuthUsageAt.ToLocalTime():h:mm tt}.");
         }
-        else
+        else if (!expired)
         {
             oauthUsage = await TryCollectOAuthUsageAsync(claudeDirectory, account, planName, cancellationToken);
+            if (recovering && TryReadClaudeAccount(credentialsPath)?.AccessToken != account.AccessToken)
+            {
+                return LoginChanged(credentialsPath);
+            }
+
             if (RememberLivePlanName(oauthUsage.LivePlanName, profileCachePath, ref cachedPlanName))
             {
                 planName = ResolvePlanName(account, cachedPlanName);
@@ -181,7 +210,7 @@ public sealed partial class ClaudeStatusFileUsageCollector : IForceRefreshUsageC
             if (oauthUsage.Usage is not null && !oauthUsage.Usage.IsUnavailable)
             {
                 TryWriteCachedOAuthUsage(oauthUsageCachePath, oauthUsage.Usage);
-                if (!forceRefresh ||
+                if (recovering || !forceRefresh ||
                     !string.IsNullOrWhiteSpace(oauthUsage.LivePlanName) ||
                     !string.IsNullOrWhiteSpace(_livePlanName))
                 {
@@ -212,23 +241,29 @@ public sealed partial class ClaudeStatusFileUsageCollector : IForceRefreshUsageC
             return CreateCachedOAuthFallback(cachedOAuthUsage, string.Join(" ", statusNotes));
         }
 
-        if (_allowCliRefresh &&
+        if (cliSlot && !recovering &&
             localUsage.FreshUsage is null &&
             (forceRefresh || _nextCommandRefreshAt <= now) &&
             (!oauthPaused || forceRefresh) &&
             (!oauthUsage.IsRateLimited || forceRefresh))
         {
-            var refreshResult = await CliQuotaRefreshRunner.RefreshClaudeAsync(cancellationToken);
-            account = TryReadClaudeAccount(credentialsPath);
+            var command = await RunSlotCommandAsync(home, credentialsPath, account, recovery: false, cancellationToken);
+            if (command.Account is null)
+            {
+                return LoginChanged(credentialsPath);
+            }
+
+            AddStatusNote(statusNotes, command.Note);
+            account = command.Account;
             planName = ResolvePlanName(account, cachedPlanName);
             var refreshedLocalUsage = TryReadLocalUsage(
                 candidatePaths,
                 planName,
                 PreferResolvedPlanName(cachedPlanName),
                 cancellationToken);
-            now = DateTimeOffset.Now;
+            now = Clock.GetLocalNow();
 
-            if (refreshResult.Succeeded)
+            if (command.Result is { Succeeded: true })
             {
                 _nextCommandRefreshAt = now.Add(CommandSuccessCooldown);
                 _commandRefreshPauseMessage = string.Empty;
@@ -241,7 +276,7 @@ public sealed partial class ClaudeStatusFileUsageCollector : IForceRefreshUsageC
                 AddStatusNote(statusNotes, "Claude refresh command ran, but no fresh status export was written.");
                 localUsage = refreshedLocalUsage;
             }
-            else
+            else if (command.Result is { } refreshResult)
             {
                 var retryAt = refreshResult.IsQuotaExhausted
                     ? GetExhaustionRetryAt(localUsage.StaleUsage, now) ?? now.Add(UnknownExhaustionBackoff)
@@ -251,7 +286,7 @@ public sealed partial class ClaudeStatusFileUsageCollector : IForceRefreshUsageC
                 AddStatusNote(statusNotes, $"{refreshResult.Message} Next command retry after {retryAt.ToLocalTime():h:mm tt}.");
             }
         }
-        else if (!string.IsNullOrWhiteSpace(_commandRefreshPauseMessage))
+        else if (!recovering && !string.IsNullOrWhiteSpace(_commandRefreshPauseMessage))
         {
             AddStatusNote(statusNotes, $"{_commandRefreshPauseMessage} Next command retry after {_nextCommandRefreshAt.ToLocalTime():h:mm tt}.");
         }
@@ -270,6 +305,11 @@ public sealed partial class ClaudeStatusFileUsageCollector : IForceRefreshUsageC
         if (cachedOAuthUsage is not null)
         {
             return CreateCachedOAuthFallback(cachedOAuthUsage, string.Join(" ", statusNotes));
+        }
+
+        if (expired)
+        {
+            return ProviderUsageFactory.Unavailable(ProviderName, string.Join(" ", statusNotes), credentialsPath, planName);
         }
 
         if (localUsage.FreshUnavailableUsage is not null)
@@ -978,7 +1018,12 @@ public sealed partial class ClaudeStatusFileUsageCollector : IForceRefreshUsageC
                 oauth.ValueKind == JsonValueKind.Object &&
                 oauth.TryGetProperty("accessToken", out var tokenElement))
             {
-                return new ClaudeAccount(tokenElement.GetString(), planName);
+                return new ClaudeAccount(
+                    tokenElement.GetString(), planName,
+                    TryGetString(oauth, "accountUuid"),
+                    ReadExpiry(oauth, "expiresAt"),
+                    !string.IsNullOrWhiteSpace(TryGetString(oauth, "refreshToken")),
+                    ReadExpiry(oauth, "refreshTokenExpiresAt"));
             }
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
@@ -1523,16 +1568,18 @@ public sealed partial class ClaudeStatusFileUsageCollector : IForceRefreshUsageC
 
     private void PauseCommandRefresh(DateTimeOffset retryAt, string message)
     {
-        _nextCommandRefreshAt = retryAt <= DateTimeOffset.Now
-            ? DateTimeOffset.Now.Add(CommandFailureBackoff)
+        var now = Clock.GetLocalNow();
+        _nextCommandRefreshAt = retryAt <= now
+            ? now.Add(CommandFailureBackoff)
             : retryAt;
         _commandRefreshPauseMessage = message;
     }
 
     private void PauseOAuthUsage(DateTimeOffset retryAt, string message)
     {
-        _nextOAuthUsageAt = retryAt <= DateTimeOffset.Now
-            ? DateTimeOffset.Now.Add(OAuthRateLimitBackoff)
+        var now = Clock.GetLocalNow();
+        _nextOAuthUsageAt = retryAt <= now
+            ? now.Add(OAuthRateLimitBackoff)
             : retryAt;
         _oauthUsagePauseMessage = message;
     }
@@ -1569,8 +1616,6 @@ public sealed partial class ClaudeStatusFileUsageCollector : IForceRefreshUsageC
     }
 
     private sealed record OAuthLimitDisplay(string Title, string GroupName = "", string Detail = "");
-
-    private sealed record ClaudeAccount(string? AccessToken, string PlanName);
 
     private sealed class ClaudeProfileCache
     {

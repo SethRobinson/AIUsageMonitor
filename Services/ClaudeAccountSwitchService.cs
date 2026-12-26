@@ -63,7 +63,7 @@ public sealed class ClaudeAccountSwitchService
 
     public async Task<SwitchResult> SwitchToAsync(ProviderAccount target, CancellationToken cancellationToken)
     {
-        var slotLock = GetSlotSwitchLock();
+        var slotLock = GetSlotSwitchLock(_homeDirectory);
         await slotLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -75,8 +75,9 @@ public sealed class ClaudeAccountSwitchService
         }
     }
 
-    private SemaphoreSlim GetSlotSwitchLock() =>
-        SlotSwitchLocks.GetOrAdd(Path.GetFullPath(Path.Combine(_homeDirectory, ".claude")), _ => new SemaphoreSlim(1, 1));
+    // A monitor-started Claude process can rotate the login too. Keep it out of a switch.
+    internal static SemaphoreSlim GetSlotSwitchLock(string homeDirectory) =>
+        SlotSwitchLocks.GetOrAdd(Path.GetFullPath(Path.Combine(homeDirectory, ".claude")), _ => new SemaphoreSlim(1, 1));
 
     private async Task<SwitchResult> SwitchToCoreAsync(ProviderAccount target, CancellationToken cancellationToken)
     {
@@ -276,7 +277,7 @@ public sealed class ClaudeAccountSwitchService
         var defaultCredentialsPath = Path.Combine(_homeDirectory, ".claude", ".credentials.json");
 
         // Writes the same identity blocks as a switch, so it shares the switch guard.
-        var slotLock = GetSlotSwitchLock();
+        var slotLock = GetSlotSwitchLock(_homeDirectory);
         await slotLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

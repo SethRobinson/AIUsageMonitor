@@ -170,6 +170,11 @@ internal static class CliQuotaRefreshRunner
         }
 
         var startInfo = BuildStartInfo(commandPath, args, workingDirectory);
+        if (command == "claude")
+        {
+            UseDefaultClaudeLogin(startInfo);
+        }
+
         using var process = new Process { StartInfo = startInfo };
         var stopwatch = diagnostic is null ? null : Stopwatch.StartNew();
 
@@ -193,9 +198,10 @@ internal static class CliQuotaRefreshRunner
         {
             await process.WaitForExitAsync(timeoutCts.Token);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
             TryKill(process);
+            cancellationToken.ThrowIfCancellationRequested();
             diagnostic?.Invoke($"{command} refresh: timed out after {CommandTimeout.TotalSeconds:0}s (command: {commandPath}).");
             return CliQuotaRefreshResult.Failed($"{command} quota refresh timed out after {CommandTimeout.TotalSeconds:0} seconds.");
         }
@@ -231,6 +237,21 @@ internal static class CliQuotaRefreshRunner
         return exhausted
             ? CliQuotaRefreshResult.Exhausted(message)
             : CliQuotaRefreshResult.Failed(message);
+    }
+
+    // The Claude collector runs commands only for the default CLI slot. An inherited
+    // API key or alternate login could charge another account without renewing that slot.
+    internal static void UseDefaultClaudeLogin(ProcessStartInfo startInfo)
+    {
+        foreach (var key in new[]
+        {
+            "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_PROFILE", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+            "CLAUDE_CODE_USE_FOUNDRY"
+        })
+        {
+            startInfo.Environment.Remove(key);
+        }
     }
 
     private static ProcessStartInfo BuildStartInfo(

@@ -10,7 +10,7 @@ Each Claude account gets a separate Fable card when Claude reports a Fable quota
 
 ## Download
 
-**[Download V1.22 for Windows (64-bit ZIP)](https://rtsoft.com/files/SethsAIUsageMonitor-win-x64.zip)** · Updated December 14, 2026
+**[Download V1.23 for Windows (64-bit ZIP)](https://rtsoft.com/files/SethsAIUsageMonitor-win-x64.zip)** · Updated December 26, 2026
 
 Extract the ZIP to a folder you can write to. After [checking the signature](#safety-and-privacy), run `SethsAIUsageMonitor.exe`. Right-click its tray icon to open [Settings](#accounts-and-usage).
 
@@ -39,6 +39,7 @@ In **Settings**, choose which providers appear, set the refresh interval, adjust
 
 ## What's new
 
+- **V1.23** — Fixed an issue that could leave the active Claude account showing “unavailable” until you used Claude Code. The monitor now tries to renew an expired login at most once an hour per account to limit quota use.
 - **V1.22** — Thanks to [Martin Samlenski](https://github.com/MartinSamlenski) for the [Claude Code account indicator and switching shortcuts](https://github.com/SethRobinson/AIUsageMonitor/pull/6)! The yellow border appears only with multiple enabled Claude accounts, and you can turn it off in Settings.
 - **V1.21:** Settings are now saved with an atomic write (written to a temp file, flushed to disk, then renamed into place), so a power outage mid-save can't leave you with a broken settings file. If one is ever unreadable anyway, the app sets it aside and starts fresh instead of getting silently stuck with no tray icon.
 - **V1.20:** Claude usage credits show up on your account's card (connect them from the Claude Accounts dialog). Also fixed some multi-account mixups.
@@ -61,7 +62,7 @@ I sign the Windows executable as **Seth A. Robinson**. To check it, right-click 
 - **I don't collect telemetry.** The monitor reads local data and contacts your AI providers directly to check usage and refresh logins. It doesn't send credentials or usage data to my servers.
 - **Keep saved logins private.** The monitor can use existing CLI logins and save additional accounts on your PC. Don't share account folders or `monitor.settings.json`, which can contain a Cursor Teams API key. Check logs for personal details before posting them.
 - **The monitor can change Claude Code's configuration.** By default it installs a local status-line script if you don't already have a custom one. You can turn off automatic installation under **Settings → Anthropic**. Switching accounts backs up the current credentials and updates Claude Code's login and cached identity.
-- **Some refreshes use a little quota.** Refreshing stale Claude data or checking the automatic Codex login can run a small CLI prompt. Saved OpenAI accounts check quota without sending a prompt.
+- **Some refreshes use a little quota.** Refreshing stale Claude data or checking the automatic Codex login can run a small CLI prompt. When the active Claude access token expires, the monitor can ask Claude Code to renew it even while usage checks are rate-limited. After a recovery attempt, the monitor waits at least one hour before sending another Claude prompt for that login, including through **Refresh Now**. Saved OpenAI accounts check quota without sending a prompt.
 
 ## AI Disclosure
 
